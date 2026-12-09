@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from longniang_pcr.ops.device import bluestacks, mumu, win32
+from longniang_pcr.ops.device import adbtouch, bluestacks, mumu, win32
 from longniang_pcr.ops.device.adb import Adb
 from longniang_pcr.ops.device.nemu_ipc import NemuIpc, call_with_timeout
 
@@ -158,6 +159,78 @@ def _find_bluestacks_target(rep: Any, extra_roots: list[str] | None = None) -> T
     return chosen
 
 
+# ---------------------------------------------------------------- 通用 ADB 兜底
+# 蓝叠 / MuMu 都没找到的时候，退到"任何一台 adb 连得上的安卓设备"：
+# 截图走 screencap，触摸走 adb shell input（见 adbtouch.py）。慢，但换成雷电、夜神、
+# 真机甚至远程 adb 都能跑起来。
+
+ADB_CANDIDATES = [
+    r"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe",
+    r"%USERPROFILE%\AppData\Local\Android\Sdk\platform-tools\adb.exe",
+    r"%ANDROID_HOME%\platform-tools\adb.exe",
+    r"%ANDROID_SDK_ROOT%\platform-tools\adb.exe",
+    r"C:\platform-tools\adb.exe",
+    r"C:\Android\platform-tools\adb.exe",
+    r"C:\LDPlayer\LDPlayer9\adb.exe",
+    r"C:\LDPlayer\LDPlayer4.0\adb.exe",
+    r"C:\Program Files\Nox\bin\adb.exe",
+    r"C:\Program Files (x86)\Nox\bin\adb.exe",
+    r"C:\Program Files\Microvirt\MEmu\adb.exe",
+    r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
+]
+
+
+def find_adb_path() -> Path | None:
+    """找一个能用的 adb.exe：环境变量 → PATH → 常见模拟器 / SDK 安装位置。"""
+    env = os.environ.get("LNPCR_ADB")
+    if env:
+        p = Path(os.path.expandvars(env))
+        if p.exists():
+            return p
+    found = shutil.which("adb")
+    if found:
+        return Path(found)
+    for raw in ADB_CANDIDATES:
+        p = Path(os.path.expandvars(raw))
+        if p.exists():
+            return p
+    return None
+
+
+def _find_adb_target(rep: Any, names: str) -> Target:
+    adb_path = find_adb_path()
+    if adb_path is None:
+        raise DiscoverError(
+            f"没找到 MuMu 或蓝叠模拟器的安装目录（正在运行的相关进程：{names}），也没找到 adb.exe。"
+            "通用 ADB 后端要一个 adb：把 platform-tools 加进 PATH，或者用环境变量 LNPCR_ADB 指到 adb.exe。"
+        )
+    rep.info(f"没找到 MuMu / 蓝叠，改用通用 ADB 后端：{adb_path}")
+    adb = Adb(adb_path)
+    adb.start_server()
+    listing = adb.devices()
+    rep.put("adb_devices", listing)
+    devs = [s for s, st in listing if st == "device"]
+    if not devs:
+        raise DiscoverError(
+            "通用 ADB 后端找到了 adb.exe，但 adb devices 里没有状态为 device 的设备。"
+            "先在模拟器设置里打开「ADB 调试」，确认 adb connect 能连上（或 USB 调试已授权）再来。"
+        )
+    chosen: Target | None = None
+    for serial in devs:
+        t = Target(install=None, cli=None, adb=Adb(adb_path, serial), index=0, serial=serial, kind="adb")  # type: ignore[arg-type]
+        rep.ok(f"通用 ADB 设备：{serial}")
+        _read_android(t)
+        rep.info(f"安卓 {t.android or '?'}，屏幕 {t.size[0]}×{t.size[1]}")
+        if chosen is None or (t.games and not chosen.games):
+            chosen = t
+        if chosen.games:
+            break
+    assert chosen is not None
+    if not chosen.games:
+        rep.warn("这台设备上没有找到公主连结的包名，出发前请确认游戏已装在这个实例里")
+    return chosen
+
+
 def find_target(rep: Any, extra_roots: list[str] | None = None) -> Target:
     """定位模拟器（优先 MuMu，其次蓝叠）→ 选实例 → 连 ADB → 读安卓信息。"""
     installs, clues = mumu.find_installs((extra_roots or []) + _env_root())
@@ -168,7 +241,7 @@ def find_target(rep: Any, extra_roots: list[str] | None = None) -> Target:
         if bs is not None:
             return bs
         names = ", ".join(sorted({p["name"] for p in clues.get("processes", []) if p.get("name")})) or "无"
-        raise DiscoverError(f"没找到 MuMu 或蓝叠模拟器的安装目录（正在运行的相关进程：{names}）")
+        return _find_adb_target(rep, names)
     usable = [i for i in installs if i.adb]
     if not usable:
         raise DiscoverError(f"在 {installs[0].root} 里没找到 adb.exe")
@@ -329,6 +402,17 @@ def nemu_candidates(t: Target) -> list[tuple[Path, Path]]:
 
 def open_nemu(t: Target, rep: Any) -> Any | None:
     """连上模拟器的触控/截图接口（MuMu 走 external_renderer_ipc.dll，蓝叠走 evdev 触控）。失败返回 None。"""
+    if t.kind == "adb":
+        try:
+            touch = adbtouch.AdbTouch(t.adb, t.size)
+            kind = "motionevent" if touch.probe() else "input swipe（老系统）"
+            rep.ok(f"通用 ADB 触控已就绪：{kind}（每次触摸约 0.1~0.3 秒，比专用后端慢）")
+            rep.put("adb_touch", {"mode": kind, "serial": t.serial})
+            return touch
+        except Exception as e:  # noqa: BLE001
+            rep.warn(f"通用 ADB 触控初始化失败：{type(e).__name__}: {e}")
+            rep.put("adb_touch_error", f"{type(e).__name__}: {e}")
+            return None
     if t.kind == "bluestacks":
         try:
             touch = bluestacks.BlueStacksTouch(t.adb, t.size).connect()
