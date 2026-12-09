@@ -48,7 +48,6 @@ APP_PATH = "/xinlongniang-pcr/"
 PAGE_DIR = TOOLS / "gui_page"
 PAGE_FILES = {"/style.css": ("style.css", "text/css; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 LOGO = ROOT / "assets" / "logo_256.png"
-QQ_GROUP = "891856490"
 MAX_LINES = 6000
 NOISE = ("x: ", "after convert", "product: ", "nemu_connect", "connect not same day", "connect success", "disconnect")
 SILENT_S = 180.0              # 这么久收不到页面的消息，就当界面窗口没了
@@ -734,9 +733,9 @@ class Server:
 
 
 def page_html() -> str:
-    """界面那一页（把版本号、QQ 群号填进去）。"""
+    """界面那一页（把版本号填进去）。"""
     html = (PAGE_DIR / "index.html").read_text(encoding="utf-8")
-    return html.replace("__VERSION__", __version__).replace("__QQ__", QQ_GROUP)
+    return html.replace("__VERSION__", __version__)
 
 
 # ---- 窗口 ----
