@@ -47,7 +47,7 @@ APP_ID = "xinlongniang-pcr"
 APP_PATH = "/xinlongniang-pcr/"
 PAGE_DIR = TOOLS / "gui_page"
 PAGE_FILES = {"/style.css": ("style.css", "text/css; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
-LOGO = ROOT / "assets" / "brand-256.png"
+LOGO = ROOT / "assets" / "logo-256.png"
 MAX_LINES = 6000
 NOISE = ("x: ", "after convert", "product: ", "nemu_connect", "connect not same day", "connect success", "disconnect")
 SILENT_S = 180.0              # 这么久收不到页面的消息，就当界面窗口没了
@@ -951,35 +951,3 @@ def main() -> int:
     srv.serve()
     write_lock(srv)
     srv.launcher.sim.start_async()                   # 后台开模拟程序（第一次要加载数据，界面上显示「模拟正在准备」）；顺便查它有没有新版
-    srv.start_update_check()                         # 后台查黎明界自动工具有没有新版本，有就自动更新；没有再看 PCRCalculator 要不要自动同步
-    dev_url = ROOT / "logs" / "gui_url.txt"          # 只在开发时：把地址写一份，方便用别的浏览器连上来测试
-    if (ROOT / "tools" / "dev").is_dir():
-        try:
-            dev_url.parent.mkdir(parents=True, exist_ok=True)
-            dev_url.write_text(srv.url, encoding="utf-8")
-        except OSError:
-            pass
-    how = open_window(srv.url, WINDOW_SIZE)
-    if how not in ("", "默认浏览器"):
-        threading.Thread(target=shrink_window, args=(srv.size_now, f"127.0.0.1:{srv.port}"), kwargs={"say": srv.window_log},
-                         name="gui-shrink", daemon=True).start()
-    print("\n  图形界面已经打开" + (f"（{how}）" if how else "失败了，请自己用浏览器打开下面的地址") + "。")
-    print(f"  地址：{srv.url}")
-    print("  这个黑窗口是它的后台，留着别关；关掉界面窗口工具就退出了。")
-    srv.last_poll = time.time()
-    try:
-        watch(srv)
-    finally:
-        srv.close()
-        clear_lock(srv)
-        try:
-            dev_url.unlink()
-        except OSError:
-            pass
-    if srv.launcher.restart:                         # 换上了新版本：这个（旧代码的）后台退出，重新打开一个
-        relaunch()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

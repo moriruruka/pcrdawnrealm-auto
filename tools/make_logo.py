@@ -3,7 +3,7 @@
 
     python tools/make_logo.py
 
-输出 assets/brand-512.png、assets/brand-256.png；再跑 tools/make_icon.py 出 assets/app.ico。
+输出 assets/logo-512.png、assets/logo-256.png；再跑 tools/make_icon.py 出 assets/app.ico。
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def build(size: int) -> Image.Image:
 def main() -> None:
     OUT_DIR.mkdir(exist_ok=True)
     big = build(S)
-    for name, px in (("brand-512.png", 512), ("brand-256.png", 256)):
+    for name, px in (("logo-512.png", 512), ("logo-256.png", 256)):
         img = big.resize((px, px), Image.LANCZOS)
         img.save(OUT_DIR / name, optimize=True)
         print(f"{name} {px}x{px} {(OUT_DIR / name).stat().st_size:,}B")
