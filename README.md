@@ -82,6 +82,7 @@ PCRCalculator 模拟程序（本地 HTTP，批量请求，结果落 sqlite 缓�
 - 模拟器（二选一）：
   - **蓝叠 5**：Android 实例（如 `Pie64`），分辨率 1280×720 或 1920×1080，开启「Android 调试(ADB)」，端口默认 `5555`
   - **MuMu 模拟器**：1920×1080，开启 ADB 调试
+- 其它模拟器 / 真机：**暂不支持**（发现、截图、触控都只写了这两家的后端，详见「已知限制」）
 - 游戏：公主连结国服，已进入过「冒险 → 黎明界迷宫」
 - 磁盘：程序本体约 6 MB；PCRCalculator 模拟程序及其下载的战斗资源另需 1 GB 以上
 
@@ -91,8 +92,8 @@ PCRCalculator 模拟程序（本地 HTTP，批量请求，结果落 sqlite 缓�
 
 ```powershell
 # 1) 取代码
-git clone https://github.com/moriruruka/pcr-dawnrealm-autotool.git
-cd pcr-dawnrealm-autotool
+git clone https://github.com/moriruruka/pcrdawnrealm-auto.git
+cd pcrdawnrealm-auto
 
 # 2) 建虚拟环境并装依赖
 python -m venv .venv
@@ -175,7 +176,7 @@ data/         事实数据与先验权重
 ## 已知限制
 
 - 只支持国服、只支持黎明界迷宫（难度可调，实测难度 5）。
-- 模拟器只做了蓝叠 5 与 MuMu；其它模拟器没有适配，也不保证能认出来。
+- 模拟器后端只写了蓝叠 5 与 MuMu 两套：发现、截图、触控都是按这两家做的。截图在专用后端失效时会退回 ADB（`screencap`），但**触控没有 ADB 通道**——雷电 / 夜神 / 真机等其它 ADB 设备目前认不出来，也不能点。
 - 战斗等待占了整局 22%~30%：游戏是 30 fps 上限，4 倍速已经开满，其中大头是 UB（必杀）演出，工具侧压不动，想更快只能在游戏里关掉演出。
 - 判断质量依赖扫描到的练度准确度；技能未升满、装备与同品级第一人不同的角色，模拟结果会偏乐观。
 - 没有做自动更新发布通道：`tools/update.py` 指向本仓库的 Releases，没有新 tag 时不会替换任何文件。

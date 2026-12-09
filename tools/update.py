@@ -40,7 +40,7 @@ from typing import Any, Callable
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
-REPO = "moriruruka/pcr-dawnrealm-autotool"  # 只认这一个仓库（本分支自己的 Releases；没有新 tag 就不会替换任何文件）
+REPO = "moriruruka/pcrdawnrealm-auto"  # 只认这一个仓库（本分支自己的 Releases；没有新 tag 就不会替换任何文件）
 API = "https://api.github.com"
 UA = "xinlongniang-pcr-updater"
 EXE = "新龙娘pcr.exe"
