@@ -103,26 +103,6 @@ def _s(v: Any, n: int = 0) -> str:
     return str(v or "")[:n] if n else str(v or "")
 
 
-def load_net_guard(root: Path):
-    """把 tools/net_guard.py 拿进来（虚拟网卡绕行）；拿不到就给 None，界面照常用。
-
-    三个地方都找：本工程自己的 tools/（net_guard 就住在这一层）、pcr 项目根 tools/、
-    pcr 项目 src/tools/ —— 用户可能把 app/ 挪进 pcr 项目里跑。
-    """
-    for base in (APP_DIR.parent / "tools", Path(root) / "tools", Path(root) / "src" / "tools"):
-        if (base / "net_guard.py").is_file():
-            p = str(base)
-            if p not in sys.path:
-                sys.path.insert(0, p)
-            try:
-                import net_guard  # noqa: PLC0415
-
-                return net_guard
-            except Exception:  # noqa: BLE001
-                return None
-    return None
-
-
 class App:
     """后台：Launcher + 一次性口令 + 窗口生命周期。"""
 
@@ -136,9 +116,6 @@ class App:
         self.last_poll = time.time()
         self.bye = 0.0
         self.update_info: dict[str, Any] = {"state": "off", "version": "", "notes": ""}
-        # 网络只读体检：net_guard 只读，绝不改 iKuuu / 网卡 / 路由（iKuuu 是刚需）
-        self.ng = load_net_guard(self.root)
-        self.net_cache: dict[str, Any] = {"at": 0.0, "data": {}}
         self.data_cache: dict[str, Any] = {"at": 0.0, "data": {}}
         # 外部运行（我在命令行 / 调试脚本里起的 maze）：界面照样显示进度、计时、输出。
         # 只读它写出来的 logs/laps/<局>/log.txt，不碰进程本身；停止按钮通过按 F12 生效。
@@ -357,30 +334,6 @@ class App:
             ok, msg = True, ""
         return bool(ok), _s(msg), self._sim(k.info())
 
-    def net_status(self, fresh: bool = False, probe: bool = True) -> dict[str, Any]:
-        """看游戏现在走不走隧道。PowerShell 要 ~1 秒，缓存 20 秒。"""
-        if not self.ng:
-            return {"available": False, "error": "找不到 tools/net_guard.py", "status": {}, "readonly": True}
-        now = time.time()
-        if not fresh and self.net_cache["data"] and now - float(self.net_cache["at"]) < 20.0:
-            return {"available": True, "status": self.net_cache["data"], "readonly": True}
-        try:
-            st = self.ng.status(probe_rtt=probe)
-        except Exception as e:  # noqa: BLE001
-            return {"available": True, "error": f"{type(e).__name__}: {e}", "status": {}, "readonly": True}
-        self.net_cache = {"at": now, "data": st}
-        return {"available": True, "status": st, "readonly": True}
-
-    def net_op(self, op: str) -> tuple[bool, str, dict[str, Any]]:
-        """只体检，不动手。**没有任何会改 iKuuu / 网卡 / 路由的分支**（iKuuu 是刚需）。
-
-        op 只认 "probe"（= 强刷一次检测）。别的值一律当 probe，绝不执行副作用。
-        """
-        if not self.ng:
-            return False, "找不到 tools/net_guard.py", {}
-        st = self.net_status(fresh=True).get("status") or {}
-        return True, "已重新检测（只读，不会改动 iKuuu 或网卡）", st
-
 # ---------------------------------------------------------------- 数据版本（跟随上游）
     def data_tool(self) -> Path | None:
         """tools/sync_upstream.py 在哪（本工程 tools 优先）。"""
@@ -392,10 +345,10 @@ class App:
 
     @staticmethod
     def _local_proxy() -> str:
-        """本机有没有在监听 7890（iKuuu / Clash 的 mixed 端口）。有就给子进程用上。
+        """本机有没有常见的 HTTP 代理端口在监听。有就给子进程用上。
 
-        为什么要它：Python 不读 Windows 的「系统代理」设置，只认环境变量。iKuuu 切到系统代理模式时
-        隧道网卡消失、命令行和网关就都连不上外网了；把 7890 塞进 env 之后，两种模式下子进程都能出网。
+        为什么要它：Python 不读 Windows 的「系统代理」设置，只认环境变量。走系统代理时命令行和
+        子进程容易连不上外网；把端口塞进 env 之后，两种模式下子进程都能出网。
         """
         import socket as _sk
 
@@ -548,8 +501,6 @@ class App:
                             return self._json(app.stats())
                         if path == "/api/update_info":
                             return self._json(app.update_info)
-                        if path == "/api/net":
-                            return self._json(app.net_status(fresh=(q.get("fresh") or ["0"])[0] == "1"))
                         if path == "/api/data":
                             return self._json(app.data_check(fresh=(q.get("fresh") or ["0"])[0] == "1"))
                     except Exception as e:  # noqa: BLE001
@@ -612,9 +563,6 @@ class App:
                     if path == "/api/data":
                         ok, msg, rep = app.data_op(body)
                         return self._json({"ok": ok, "msg": msg, "data": rep})
-                    if path == "/api/net":
-                        ok, msg, st = app.net_op(_s(body.get("op"), 20))
-                        return self._json({"ok": ok, "msg": msg, "status": st, "readonly": True})
                     if path == "/api/restart":
                         return self._json({"ok": True, "msg": ""})
                     if path == "/api/quit":

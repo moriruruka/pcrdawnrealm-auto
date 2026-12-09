@@ -1881,83 +1881,8 @@
     // 初始化空态占位，待 loadMenu / poll / stats 返回后自动覆盖
     renderLastResult(null);
     loadStats();
-    initNet();
     initData();
   }
-  // --------------------------------------------------------------------------
-  // 12) 网络：只读体检（GET /api/net）
-  //     铁律：这里没有任何写操作。不碰 iKuuu、不停网卡、不改路由（iKuuu 是刚需）。
-  // --------------------------------------------------------------------------
-  const netUI = {};
-
-  function netPaint(d) {
-    if (!netUI.text) return;
-    const data = d || {};
-    const st = data.status || {};
-
-    if (data.available === false) {
-      netUI.badge.textContent = "不可用";
-      netUI.badge.className = "state-pill is-warn";
-      netUI.text.textContent = data.error || "找不到网络体检模块";
-      return;
-    }
-
-    const tunnels = st.tunnels || [];
-    const fake = st.fake || [];
-    const conns = st.connections || [];
-
-    if (tunnels.length && fake.length) {
-      netUI.badge.textContent = "走虚拟网卡";
-      netUI.badge.className = "state-pill is-warn";
-    } else if (tunnels.length) {
-      netUI.badge.textContent = "隧道已开";
-      netUI.badge.className = "state-pill is-idle";
-    } else {
-      netUI.badge.textContent = "直连";
-      netUI.badge.className = "state-pill is-ok";
-    }
-
-    const lines = [st.verdict || "未检测"];
-    tunnels.forEach((t) => {
-      lines.push("隧道网卡：" + t.name + "（" + (t.desc || "-") + "，" + (t.status || "-") + "）");
-    });
-    fake.slice(0, 4).forEach((c) => {
-      lines.push("· " + c.process + " → " + c.remote + ":" + c.port + "（fake-IP，走隧道）");
-    });
-    conns.filter((c) => !c.fake).slice(0, 3).forEach((c) => {
-      lines.push("· " + c.process + " → " + c.remote + ":" + c.port);
-    });
-    const rtt = st.rtt || {};
-    const ips = Object.keys(rtt);
-    if (ips.length) {
-      lines.push("宿主侧 TCP 握手：" + ips.map((ip) => ip + " " + rtt[ip] + "ms").join("，"));
-    }
-    if (tunnels.length) {
-      lines.push("注：隧道开着时宿主侧握手被代理本地代答（约 10ms），那不是真实延迟。");
-    }
-    lines.push("本工具只读：不会改动 iKuuu / 网卡 / 路由。");
-    netUI.text.textContent = lines.join("\n");
-  }
-
-  async function loadNet(fresh) {
-    if (!netUI.text || S.authDead) return;
-    try {
-      const data = await api("/api/net" + (fresh ? "?fresh=1" : ""));
-      netPaint(data);
-    } catch (err) {
-      if (!S.authDead) netUI.text.textContent = "检测失败：" + (err.message || err);
-    }
-  }
-
-  function initNet() {
-    netUI.text = $("#net-text");
-    netUI.badge = $("#net-badge");
-    if (!netUI.text) return;
-    const check = $("#net-check");
-    if (check) check.addEventListener("click", () => loadNet(true));
-    loadNet(false);
-  }
-
   // 13) 数据版本：跟随上游（GET /api/data；POST /api/data {op:"apply"|"derived"}）
   // --------------------------------------------------------------------------
   const dataUI = {};

@@ -21,7 +21,6 @@ API_ALLOWED = {
     "/api/ping", "/api/menu", "/api/state", "/api/stats", "/api/update_info",
     "/api/run", "/api/stop", "/api/input", "/api/prefs", "/api/accounts",
     "/api/first_skip", "/api/sim", "/api/restart", "/api/quit", "/api/bye",
-    "/api/net",
     "/api/data",
 }
 EXTERNAL = (
