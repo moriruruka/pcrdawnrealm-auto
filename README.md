@@ -36,7 +36,7 @@ python -m venv .venv
 
 ## 运行
 
-**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `黎明界自动工具-*.zip`，解压后双击里面的 `黎明界.exe`。包内自带 Python 与依赖，不用另装环境。
+**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.0-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
 
 **从源码跑**：装好依赖后双击仓库根目录的 `启动界面.cmd`，或者手动执行下面这条（图形界面，推荐）：
 
