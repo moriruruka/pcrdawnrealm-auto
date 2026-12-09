@@ -21,12 +21,12 @@ Windows 10/11 64 位、Python 3.12。建议分辨率 1280×720、帧率上限 60
 
 ## 安装
 
-`~~~bat
+```bat
 git clone https://github.com/moriruruka/pcrdawnrealm-auto.git
 cd pcrdawnrealm-auto
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-~~~
+```
 
 ## 首次使用三件事
 
@@ -38,15 +38,15 @@ python -m venv .venv
 
 图形界面（用 `python tools\gui.py`，不要用 `python -m tools.gui`）：
 
-`~~~bat
+```bat
 python tools\gui.py
-~~~
+```
 
 命令行（没有通行证也能打完五个区域，只是结算拿不到奖励）：
 
-`~~~bat
+```bat
 python tools\maze.py --queue "刷分:1" --spend
-~~~
+```
 
 ## 常用参数
 
