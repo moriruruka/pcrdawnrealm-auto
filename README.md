@@ -36,6 +36,10 @@ python -m venv .venv
 
 ## 运行
 
+**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `黎明界自动工具-*.zip`，解压后双击里面的 `黎明界.exe`。包内自带 Python 与依赖，不用另装环境。
+
+**从源码跑**：装好依赖后双击仓库根目录的 `启动界面.cmd`，或者手动执行下面这条（图形界面，推荐）：
+
 图形界面（用 `python tools\gui.py`，不要用 `python -m tools.gui`）：
 
 ```bat
