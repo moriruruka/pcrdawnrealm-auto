@@ -82,9 +82,9 @@ def boot(src: Path):
 
 
 def venv_python(root: Path) -> str:
-    """找跑引擎脚本的解释器：便携包里的 runtime\python.exe → 项目根 .venv → 当前解释器。
+    """找跑引擎脚本的解释器：便携包里的 runtime/python.exe → 项目根 .venv → 当前解释器。
 
-    便携包（Release 里那个 exe 包）把 Python 放在 runtime\ 下，子进程（maze、扫描、判断）
+    便携包（Release 里那个 exe 包）把 Python 放在 runtime/ 下，子进程（maze、扫描、判断）
     用它跑；源码运行时用项目自己的 .venv；都没有就退回当前解释器。
     """
     win = sys.platform == "win32"
