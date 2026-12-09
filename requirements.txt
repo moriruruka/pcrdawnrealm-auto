@@ -1,0 +1,5 @@
+numpy
+opencv-python
+psutil
+onnxruntime
+rapidocr

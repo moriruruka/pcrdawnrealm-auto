@@ -1,0 +1,92 @@
+{
+  "stop_key": "F12",
+  "keep_awake": true,
+  "notify": true,
+  "detail_output": false,
+  "update_check": false,
+  "hands": {
+    "on": true,
+    "quiet": 12,
+    "match": [
+      "mumu",
+      "nemu",
+      "bluestacks",
+      "hd-player"
+    ]
+  },
+  "logs": {
+    "keep_laps": 12
+  },
+  "limits": {
+    "max_taps": 60,
+    "max_seconds": 600,
+    "unknown_timeout": 20,
+    "wait_timeout": 90,
+    "unknown_wait": 1800,
+    "poll": 0.12,
+    "settle": 0.12,
+    "settle_pages": {
+      "map": 0.8
+    }
+  },
+  "maze": {
+    "defeat_retries": 2,
+    "start_coins": 5000,
+    "battle_timeout": 300,
+    "max_restarts": 3,
+    "max_restarts_reroll": 20,
+    "settle_max_tries": 30,
+    "unknown_event": "first",
+    "slot_bet": false,
+    "route_values": {},
+    "shop": {
+      "buy": true,
+      "max_rate": 5.0,
+      "refresh_max": 600
+    },
+    "rest_between": [
+      5,
+      15
+    ],
+    "idle": false,
+    "relaunch": true,
+    "difficulty": 5,
+    "reroll_min_gain": 200
+  },
+  "judge": {
+    "seconds": {
+      "开局": 3,
+      "普通战斗": 3,
+      "极难战斗": 3,
+      "首领战": 5,
+      "选遗物": 3,
+      "选人": 3,
+      "印记": 3,
+      "事件": 3
+    },
+    "boss_teams": 3,
+    "background": true,
+    "background_sims": 1500,
+    "background_max_seconds": 60
+  },
+  "sim": {
+    "server_dir": "",
+    "port": 18200,
+    "persistent_data_path": "",
+    "ready_timeout": 900
+  },
+  "account": {
+    "alpha_all": false
+  },
+  "human": {
+    "react_median_s": 0.18,
+    "react_sigma": 0.35,
+    "react_min_s": 0.08,
+    "react_max_s": 0.6,
+    "think_min_s": 0.4,
+    "think_max_s": 1.4,
+    "between_min_s": 0.05,
+    "between_max_s": 0.2,
+    "fatigue_per_hour": 0.02
+  }
+}

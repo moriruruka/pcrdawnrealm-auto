@@ -1,0 +1,26 @@
+# 使用者自己的东西：运行记录、截图、排查包、扫描出来的账号数据、学到的数据——不进仓库
+logs/
+排查包/
+导入/
+data/learned/
+data/account*.json
+data/gamedata/
+
+# 运行与构建产物
+__pycache__/
+*.py[cod]
+*.new
+*.old
+*.part
+*.bak-*
+.venv/
+venv/
+dist/
+build/
+*.exe
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
