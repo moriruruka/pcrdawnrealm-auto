@@ -1,4 +1,4 @@
-"""新龙娘pcr：在 MuMu 模拟器上模拟真人操作的公主连结国服工具（黎明界迷宫）。战斗模拟全部交给 PCRCalculator 的模拟程序。"""
+"""黎明界自动工具：在 MuMu 模拟器上模拟真人操作的公主连结国服工具（黎明界迷宫）。战斗模拟全部交给 PCRCalculator 的模拟程序。"""
 from __future__ import annotations
 
 import os as _os

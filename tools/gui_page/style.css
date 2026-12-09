@@ -207,7 +207,7 @@ details.adv>summary small{color:var(--ink2);font-weight:normal}
 #hero .queue{margin-top:2px}.optrow.reroll{border-top:1px dashed var(--line);padding-top:5px}
 #hero h2{margin-bottom:2px}
 
-/* ---- 新龙娘pcr 加的：模拟程序那一行、「模拟和账号」那一栏、右上角的国服数据时间 ---- */
+/* ---- 黎明界自动工具加的：模拟程序那一行、「模拟和账号」那一栏、右上角的国服数据时间 ---- */
 #cn { flex: none; align-self: flex-start; margin-top: 4px; font-size: 10px; color: var(--ink2); white-space: nowrap; }
 #simline { display: flex; align-items: center; gap: 6px; margin: 6px 14px 0; padding: 0 4px; font-size: 11px; color: var(--ink2); cursor: default;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

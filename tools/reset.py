@@ -1,4 +1,4 @@
-"""恢复初始状态：把新龙娘pcr 变回刚拿到手时的样子。
+"""恢复初始状态：把黎明界自动工具变回刚拿到手时的样子。
 
 清掉的（都是用的过程中这台电脑上产生的东西）：
   logs/                 运行记录和截图、每场战斗的记录
@@ -148,9 +148,9 @@ def run(args: list[str], root: Path = ROOT, rt: Path | None = None, ask: Callabl
     rt = rt or runtime_dir()
     from_gui = os.environ.get("LNPCR_GUI") == "1" if from_gui is None else from_gui
     say("")
-    say("  恢复初始状态：把新龙娘pcr 变回刚拿到手时的样子。")
+    say("  恢复初始状态：把黎明界自动工具变回刚拿到手时的样子。")
     if not (root / "tools" / "gui.py").is_file() or not (root / "longniang_pcr" / "__init__.py").is_file():
-        say(f"  × {root} 看着不像新龙娘pcr 的文件夹（里面没有 tools/gui.py），什么都没动。")
+        say(f"  × {root} 看着不像黎明界自动工具的文件夹（里面没有 tools/gui.py），什么都没动。")
         return 1
     todo = plan(root, rt)
     reset_settings = settings_changed(root)

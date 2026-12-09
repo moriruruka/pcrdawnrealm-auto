@@ -1,7 +1,7 @@
 """PCRCalculator 的模拟程序：首次设置时下载、检查有没有新版、同步到新版、体检。
 
 - 下载：从它在 GitHub 的官方发布页（cc004/PCRCalculator）下 Windows 完整包（约 142 MB），只取出里面的 server 文件夹，
-  放进新龙娘pcr 自己的运行目录（%LOCALAPPDATA%\\xinlongniang-pcr\\pcrcalc\\versions\\<版本>）。下载前界面上写明来源、大小、
+  放进黎明界自动工具自己的运行目录（%LOCALAPPDATA%\\xinlongniang-pcr\\pcrcalc\\versions\\<版本>）。下载前界面上写明来源、大小、
   它的许可证和源码地址，你同意了才下。下来的程序原样使用，不改、不重新打包。
 - 检查新版：每天最多问一次 GitHub。有新版只提示，你点「同步」才下载。
 - 同步：下到新文件夹，跑一遍体检，通过了才换过去；旧版留着，不通过就继续用旧版。
@@ -232,7 +232,7 @@ def _write_source(root: Path, rel: Release, note: str = "", license_text: str = 
     (root / "来源.txt").write_text(f"PCRCalculator {rel.tag}\n来源：{rel.asset_url}\n源码：{SOURCE_URL}\n许可证：{LICENSE_NAME}"
                                   f"（{LICENSE_URL.format(tag=rel.tag) if rel.tag.startswith('v') else SOURCE_URL}）\n"
                                   f"{'导入' if local else '下载'}时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                                  "新龙娘pcr 原样使用这个程序，没有改动。\n" + note, encoding="utf-8")
+                                  "黎明界自动工具原样使用这个程序，没有改动。\n" + note, encoding="utf-8")
     if license_text:
         (root / "LICENSE.txt").write_text(license_text, encoding="utf-8")
 

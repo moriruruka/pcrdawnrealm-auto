@@ -58,14 +58,14 @@ WINDOW_SIZE = (340, 450)      # 界面窗口的大小，一直是这么大，页
                               # 高度：首次设置不显示、所有下拉栏收起、排队表一行时刚好不用上下滚（12-04 14:11 用户定的量法）。
                               # 12-06 07:38 用户要的：加了「扫描角色和练度」一栏，412 → 450（多出这一栏 33 + 间隔 5；按 100% 缩放算）。
                               # 页面不量、不改窗口；内容比窗口高时左边那一栏在窗口里上下滚。宽高按 100% 缩放算，别的缩放照比例放大
-WINDOW_TITLE = "新龙娘pcr"
+WINDOW_TITLE = "黎明界自动工具"
 WHY_MARKS = ("停下了", "已停止", "× ", "×", "！", "! ")
 RECORDED = ("maze",)          # 「统计 → 运行记录」记哪几项：每跑一次记一条（照 V1.14；2026-12-04 16:14 用户定）；「扫描角色和练度」那一栏的也都记
 RECORD_TAIL = 8               # 不是黎明界迷宫的那几项：记它最后说的几行
 OUTPUT_DIR = "logs/输出"       # 每一项功能在界面上打印的字，同样存一份文件（排查、对结果时看）
 OUTPUT_KEEP = 30
 FIRST_FLAG = Path("data") / "learned" / "first_run.json"     # 做过首次设置（或者点过「不用了」）记在这里；「恢复初始状态」会清掉
-RESTART_WAIT_S = 5.0          # 新龙娘pcr 更新好了以后等页面来叫「重新打开」，最多等这么久
+RESTART_WAIT_S = 5.0          # 黎明界自动工具更新好了以后等页面来叫「重新打开」，最多等这么久
 
 
 def child_python(python: str = sys.executable) -> str:
@@ -99,7 +99,7 @@ def first_needed(root: Path) -> bool:
 
 
 def update_check_on(root: Path) -> bool:
-    """打开界面时要不要查新龙娘pcr 的新版本：config/settings.json 里写 "update_check": false 就不查（默认查）。"""
+    """打开界面时要不要查黎明界自动工具的新版本：config/settings.json 里写 "update_check": false 就不查（默认查）。"""
     if os.environ.get("LNPCR_NO_UPDATE_CHECK"):
         return False
     try:
@@ -110,7 +110,7 @@ def update_check_on(root: Path) -> bool:
 
 
 def update_auto_on(root: Path) -> bool:
-    """查到新版本要不要自动更新（2026-12-05 用户定：自动更新，新龙娘pcr 和 PCRCalculator 都是）。
+    """查到新版本要不要自动更新（2026-12-05 用户定：自动更新，黎明界自动工具和 PCRCalculator 都是）。
     config/settings.json 里写 "update_auto": false 就照以前那样弹窗问。"""
     try:
         d = json.loads((Path(root) / "config" / "settings.json").read_text(encoding="utf-8-sig"))
@@ -120,7 +120,7 @@ def update_auto_on(root: Path) -> bool:
 
 
 def check_new_version(root: Path, net: Any = None) -> dict[str, Any]:
-    """去 GitHub 看一眼有没有比本机新的新龙娘pcr（只读版本标签；不下载、不换——换由 start_update_check 起「更新」那一项）。
+    """去 GitHub 看一眼有没有比本机新的黎明界自动工具（只读版本标签；不下载、不换——换由 start_update_check 起「更新」那一项）。
     state：new = 有新版本（show = 新的，have = 现在的）；latest = 已经是最新；dev = 开发版 / 开发用的那一份，不查；failed = 没查成（没网之类，不提）。"""
     try:
         import update as UP
@@ -138,15 +138,15 @@ def check_new_version(root: Path, net: Any = None) -> dict[str, Any]:
 
 
 def relaunch(popen: Any = subprocess.Popen, root: Path = ROOT) -> bool:
-    """更新以后重新打开界面：再启动一次「新龙娘pcr.exe」（这时候磁盘上已经是新版本的代码了）。exe 不在就直接用 Python 起。"""
-    exe = Path(root) / "新龙娘pcr.exe"
-    cmd = [str(exe)] if exe.exists() else [sys.executable, str(Path(root) / "tools" / "gui.py")]
+    """更新以后重新打开界面：再启动一次启动器（这时候磁盘上已经是新版本的代码了）。没有 exe 就直接用 Python 起。"""
+    exe = next((Path(root) / n for n in ("黎明界自动工具.exe", "新龙娘pcr.exe") if (Path(root) / n).exists()), None)
+    cmd = [str(exe)] if exe else [sys.executable, str(Path(root) / "tools" / "gui.py")]
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
         popen(cmd, cwd=str(root), close_fds=True, creationflags=flags)      # noqa: S603
         return True
     except OSError as e:
-        print(f"  没能重新打开界面（{e}），请自己再双击一次「新龙娘pcr.exe」。")
+        print(f"  没能重新打开界面（{e}），请自己再双击一次启动器（或用 python tools/gui.py 起）。")
         return False
 
 
@@ -180,7 +180,7 @@ class Launcher:
         self.facts: dict[str, Any] = {}     # 跑到哪了（脚本用 console.progress 报上来的）
         self.prefs_path = prefs_path or (state_dir() / "gui_prefs.json")
         self.sim = SimKeeper(self.root, note=self.note, busy=self.running)      # PCRCalculator 的模拟程序（窗口开着它就开着）
-        self.restart = 0.0                  # 新龙娘pcr 换上了新版本的时刻（0 = 没有）：界面该重新打开了
+        self.restart = 0.0                  # 黎明界自动工具换上了新版本的时刻（0 = 没有）：界面该重新打开了
         self.first = first_needed(self.root)  # 还没做过首次设置：界面最上面出一栏
 
     # ---- 输出 ----
@@ -304,7 +304,7 @@ class Launcher:
         模拟程序没接上（出错）时，不用模拟程序的几项（导出排查包、恢复初始状态、更新）照样能开，好排查。
         导出排查包什么时候都能开（2026-12-06：有玩家模拟程序没了要重新下载，排查包也导不出来）。"""
         why = self.sim.blocked()
-        if not why or feature.key == FT.UPDATE.key or feature.anytime:      # 更新新龙娘pcr、导出排查包不用等模拟程序
+        if not why or feature.key == FT.UPDATE.key or feature.anytime:      # 更新黎明界自动工具、导出排查包不用等模拟程序
             return ""
         if not feature.sim and self.sim.state == OFF and not self.sim.missing and not self.sim.job:
             return ""
@@ -525,7 +525,7 @@ class Server:
         self.last_poll = time.time()
         self.bye = 0.0                      # 页面说「我要关了」的时刻（刷新页面也会说一声，所以还要看之后有没有再来问）
         self.quit = threading.Event()
-        self.update_info: dict[str, Any] = {"state": "off"}      # 打开界面时自动查新龙娘pcr 新版本的结果（见 start_update_check）
+        self.update_info: dict[str, Any] = {"state": "off"}      # 打开界面时自动查黎明界自动工具新版本的结果（见 start_update_check）
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -665,8 +665,8 @@ class Server:
         return WINDOW_SIZE
 
     def start_update_check(self, check: Any = None, idle_every: float = 3.0) -> bool:
-        """打开界面时在后台查一次新龙娘pcr 有没有新版本（不耽误界面打开）。查到新的就自动更新（2026-12-05 用户定）：
-        等没有功能在运行时起「更新新龙娘pcr」，换好了界面自己重新打开；设置里 "update_auto": false 时照以前那样由页面弹窗问。
+        """打开界面时在后台查一次黎明界自动工具有没有新版本（不耽误界面打开）。查到新的就自动更新（2026-12-05 用户定）：
+        等没有功能在运行时起「更新黎明界自动工具」，换好了界面自己重新打开；设置里 "update_auto": false 时照以前那样由页面弹窗问。
         没有新版本（或者没查成、开发用的那一份）再让 PCRCalculator 去看它有没有新版本、要不要自动同步——两样不同时换。
         设置里关了查新版本就不查（PCRCalculator 那边照样看）。返回这次查没查。"""
         sim = self.launcher.sim
@@ -686,7 +686,7 @@ class Server:
                     sim.auto_sync()
                 return
             self.update_info = dict(info, auto="waiting" if self.launcher.running() else "starting")
-            self.launcher.note(f"  新龙娘pcr 有新版本 {info.get('show')}（现在是 {info.get('have')}）：自动更新，换好了界面会自己重新打开。")
+            self.launcher.note(f"  黎明界自动工具有新版本 {info.get('show')}（现在是 {info.get('have')}）：自动更新，换好了界面会自己重新打开。")
             while self.launcher.running():               # 有功能在跑：等它结束再换
                 if self.quit.is_set():
                     return
@@ -757,7 +757,7 @@ BROWSER_FLAGS = ("--no-first-run", "--no-default-browser-check", "--disable-sync
 
 
 def window_command(exe: Any, url: str, size: tuple[int, int] = WINDOW_SIZE) -> list[str]:
-    """打开界面窗口的命令：Edge / Chrome 的应用窗口，用新龙娘pcr 自己的一份浏览器设置（单独的用户数据文件夹）。
+    """打开界面窗口的命令：Edge / Chrome 的应用窗口，用黎明界自动工具自己的一份浏览器设置（单独的用户数据文件夹）。
     这样每次都是新起的一个浏览器，「窗口多大」这个参数一定管用，窗口一出来就是这个大小。
     （2026-12-04：以前用你平时的 Edge。它一直在后台开着，参数转给后台那个 Edge，它不认大小，先按默认大小 945×1012 开出来、
     再被改小，看起来闪一下。）"""
@@ -822,7 +822,7 @@ def open_window(url: str, size: tuple[int, int] | None = None) -> str:
 def shrink_window(size: Any, hint: str, wait: float = 10.0, settle: float = 2.5, tick: float = 0.06, say: Any = None) -> int:
     """界面窗口一出来，不是固定大小的话马上改回固定大小（Edge / Chrome 的应用窗口照上次关掉时的大小打开，启动参数管不住：
     平时关掉时就是固定大小，下次打开也就是它，这里什么都不用改；只有被人拖大拖小过、最大化过，才在一出来时改回去）。
-    只在 Windows 上做；只碰标题以「新龙娘pcr」开头、或者标题就是我们这个网址的浏览器窗口。size 是随时问得到想要多大的函数。返回改了几次。"""
+    只在 Windows 上做；只碰标题以「黎明界自动工具」开头、或者标题就是我们这个网址的浏览器窗口。size 是随时问得到想要多大的函数。返回改了几次。"""
     if sys.platform != "win32":
         return 0
     import ctypes
@@ -848,8 +848,8 @@ def shrink_window(size: Any, hint: str, wait: float = 10.0, settle: float = 2.5,
         found: list[Any] = []
 
         def each(hwnd: Any, _l: Any) -> bool:
-            # 只认界面窗口本身：标题正好是「新龙娘pcr」（页面标题），或者标题还是我们这个网址（刚打开、页面还没出来）。
-            # 普通 Edge 窗口里开着这一页时标题是「新龙娘pcr - … - Microsoft Edge」，不碰；浏览器的小提示框之类（160×28 那种）也不碰。
+            # 只认界面窗口本身：标题正好是「黎明界自动工具」（页面标题），或者标题还是我们这个网址（刚打开、页面还没出来）。
+            # 普通 Edge 窗口里开着这一页时标题是「黎明界自动工具 - … - Microsoft Edge」，不碰；浏览器的小提示框之类（160×28 那种）也不碰。
             if api.IsWindowVisible(hwnd) and text(api.GetClassNameW, hwnd, 80).startswith("Chrome_WidgetWin"):
                 name = text(api.GetWindowTextW, hwnd, 300)
                 if (name.strip() == WINDOW_TITLE or (hint and hint in name and "Microsoft" not in name)) and min(size_of(hwnd)) >= 120:
@@ -877,7 +877,7 @@ def shrink_window(size: Any, hint: str, wait: float = 10.0, settle: float = 2.5,
         if first_seen is not None and time.time() - first_seen >= settle:
             return done
         if first_seen is None and time.time() - t0 >= wait:
-            say("等了一会儿没找到界面窗口（标题不是「新龙娘pcr」开头？在普通浏览器标签页里打开的那种改不了大小）")
+            say("等了一会儿没找到界面窗口（标题不是「黎明界自动工具」开头？在普通浏览器标签页里打开的那种改不了大小）")
             return 0
         time.sleep(tick)
 
@@ -952,7 +952,7 @@ def main() -> int:
     srv.serve()
     write_lock(srv)
     srv.launcher.sim.start_async()                   # 后台开模拟程序（第一次要加载数据，界面上显示「模拟正在准备」）；顺便查它有没有新版
-    srv.start_update_check()                         # 后台查新龙娘pcr 有没有新版本，有就自动更新；没有再看 PCRCalculator 要不要自动同步
+    srv.start_update_check()                         # 后台查黎明界自动工具有没有新版本，有就自动更新；没有再看 PCRCalculator 要不要自动同步
     dev_url = ROOT / "logs" / "gui_url.txt"          # 只在开发时：把地址写一份，方便用别的浏览器连上来测试
     if (ROOT / "tools" / "dev").is_dir():
         try:

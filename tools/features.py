@@ -59,8 +59,8 @@ OTHERS: list[Feature] = [                       # 「其他」那一栏只有按
 # 首次设置：没有做过的时候界面最上面出一栏「首次设置」，在那里点（照 V1.14；2026-12-02 用户定并进 V1.14 的几项检查）
 FIRST = Feature("first_run", "首次设置", "运行环境、MuMu、挂机要用的几样、游戏里要改的一项设置，最后扫描一次角色和练度", "tools/first_run.py",
                 group="hidden")
-# 新龙娘pcr 自己的更新：没有按钮（2026-12-02 用户定：不要手动检查更新），打开界面时查到新版本弹窗，你点「更新」才跑
-UPDATE = Feature("update", "更新新龙娘pcr", "下载新版本、检查、换上，换好了界面自己重新打开", "tools/update.py", args=("--yes",),
+# 黎明界自动工具自己的更新：没有按钮（2026-12-02 用户定：不要手动检查更新），打开界面时查到新版本弹窗，你点「更新」才跑
+UPDATE = Feature("update", "更新黎明界自动工具", "下载新版本、检查、换上，换好了界面自己重新打开", "tools/update.py", args=("--yes",),
                  group="hidden", sim=False)
 
 

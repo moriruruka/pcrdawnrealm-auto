@@ -1,4 +1,4 @@
-// 新龙娘pcr 的界面。后台是 tools/gui.py；这里只管把选项画出来、把点了什么告诉后台、把后台说的显示出来。
+// 黎明界自动工具的界面。后台是 tools/gui.py；这里只管把选项画出来、把点了什么告诉后台、把后台说的显示出来。
 const T = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
 let next = 0, running = false, wasRunning = false, gone = false, miss = 0;
@@ -457,12 +457,12 @@ function drawSimLine(b){
   $('simtxt').textContent = t;
   const si = (menu && menu.sim) || {};
   $('simline').title = (b.reason ? b.reason + '\n' : '') + '战斗模拟由 PCRCalculator 提供' +
-    (si.source ? '（' + si.source + '，许可证 ' + si.license_name + '）' : '') + '。新龙娘pcr 只通过它的接口调用，不改它的程序。';
+    (si.source ? '（' + si.source + '，许可证 ' + si.license_name + '）' : '') + '。黎明界自动工具只通过它的接口调用，不改它的程序。';
   $('cn').textContent = b.cn ? '当前版本：国服 ' + b.cn : '';
   $('simsum').textContent = b.newer ? '有新版' : '';
 }
 // ---- 一打开就要处理的几件事，一件一件来（这一次打开里问过的不再问）：
-// ① 新龙娘pcr 有新版本 → ② 还没有模拟程序（首次下载）→ ③ PCRCalculator 有新版本。每次打开界面都查（2026-12-02 用户定），没有手动「检查更新」。
+// ① 黎明界自动工具有新版本 → ② 还没有模拟程序（首次下载）→ ③ PCRCalculator 有新版本。每次打开界面都查（2026-12-02 用户定），没有手动「检查更新」。
 // 有新版本就自动更新（2026-12-05 用户定）：① 和 ③ 由后台自己换，这里只把输出打开给你看；后台说要问的（设置里关了自动更新、
 // PCRCalculator 新版的许可证变了、用的是你自己装的那一份）才弹窗。② 首次下载要你看过许可证、自己点同意，照旧弹窗。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -480,7 +480,7 @@ async function startupPopups(){
   if (u && u.state === 'new' && u.auto){ detail(true); return; }      // 后台在自动更新：看着输出，换好了界面自己重新打开
   if (u && u.state === 'new'){
     await until(() => $('dlg').hidden, 600);
-    if (await askBox('新龙娘pcr 有新版本 ' + u.show + '（现在是 ' + u.have + '）。\n\n现在更新吗？只换程序本身，你的设置、账号数据、运行记录都不动，换下来的旧文件留一份。' +
+    if (await askBox('黎明界自动工具有新版本 ' + u.show + '（现在是 ' + u.have + '）。\n\n现在更新吗？只换程序本身，你的设置、账号数据、运行记录都不动，换下来的旧文件留一份。' +
         '更新好了界面会自己重新打开。')){
       const r = await api('/api/run', {key: 'update'});
       if (r.ok){ detail(true); return; }            // 在更新：看着输出，别的等重新打开以后再问
@@ -499,7 +499,7 @@ async function startupPopups(){
     await simDownload(true);
   }
 }
-async function restartNow(){         // 新龙娘pcr 换上了新版本：这个窗口关掉，后台会重新打开一个新的
+async function restartNow(){         // 黎明界自动工具换上了新版本：这个窗口关掉，后台会重新打开一个新的
   if (gone) return;
   gone = true;
   try { await api('/api/restart', {}); } catch (e) {}
@@ -535,7 +535,7 @@ async function loadSim(){
   rows.push('<h4>账号数据</h4>');
   rows.push(a ? '<div>' + a.units + ' 个角色（' + esc(a.source) + '，' + esc(a.updated) + '）；阿尔法强化 ' + a.alpha + ' 个节点（扫描时问的）</div>'
               : '<div class="warn">还没有：在「扫描角色和练度」那一栏点「完整扫描」。</div>');
-  rows.push('<div class="fine">战斗模拟由 PCRCalculator 提供（' + esc(i.source) + '，许可证 ' + esc(i.license_name) + '）。新龙娘pcr 只通过它的接口调用，不改它的程序。</div>');
+  rows.push('<div class="fine">战斗模拟由 PCRCalculator 提供（' + esc(i.source) + '，许可证 ' + esc(i.license_name) + '）。黎明界自动工具只通过它的接口调用，不改它的程序。</div>');
   $('simbody').innerHTML = rows.join('');
 }
 // 要模拟程序（首次设置、同步到新版）：先选在线下载还是本地导入（2026-12-06 用户要的：连不上 GitHub、手里已经有包的可以本地导入）

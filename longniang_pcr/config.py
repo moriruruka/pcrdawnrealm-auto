@@ -66,7 +66,7 @@ DEFAULTS: dict[str, Any] = {
               "robust_eta": 0.3,                         # robust 口径里「最差那一场」占多少（0 = 只看中位）
               "verify_top": 3},                          # 粗筛（1 个种子）之后，前几名补齐 5 个种子再排名（两阶段多保真）
     # PCRCalculator 的模拟程序。server_dir：它的 server 文件夹（或者装它的文件夹）；不写 = 首次设置时下载的那一份
-    # persistent_data_path：它自己下载的游戏数据和资源放哪（不写 = 新龙娘pcr 运行目录里的 pcrcalc_data）
+    # persistent_data_path：它自己下载的游戏数据和资源放哪（不写 = 黎明界自动工具运行目录里的 pcrcalc_data）
     "sim": {"server_dir": "", "port": 18200, "persistent_data_path": "", "ready_timeout": 900},
     # 账号数据里扫不到的：阿尔法强化（黎明界的强化树）这一版还不扫，全部点满了就写 true
     "account": {"alpha_all": False},

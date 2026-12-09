@@ -30,7 +30,7 @@
 ## 5. 游戏素材与事实数据
 
 - `assets/pages/`（模板图）：界面识别所需的界面片段，不含完整游戏资源。
-- `assets/logo_256.png`、`assets/logo_512.png`：本项目图标，由 `tools/make_logo.py`（纯 Pillow 绘制：六边形回廊 + 金色路径 + 五角星）生成，随本仓库以 MIT 发布，与游戏素材无关。
+- `assets/logo_256.png`：程序窗口与启动器一直在用的那张图标，沿用本分支上位实现提供的图片文件；`assets/app.ico` 由 `tools/make_icon.py` 从同一张图导出（只做格式转换，不重新绘制）。两者随本仓库以 MIT 发布。
 - `data/enemies.json`、`data/events.json`、`data/faces.json`、`data/gamedata/` 快照：游戏事实数据（敌人名、事件、头像索引、关卡与角色主数据），用于识别与模拟，不含美术资源本体。
 - 游戏名称、角色名称与相关素材的版权归 Cygames / bilibili 所有；本项目与二者无关联，也未获其授权。
 

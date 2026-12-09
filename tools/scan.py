@@ -212,7 +212,7 @@ def main() -> int:
     prof = book.active()
     acc_path, prog_path = book.path(prof), book.progress_path(prof)
     many = len(book.items) > 1
-    log.say(f"  新龙娘pcr · 扫描角色和练度 · {TITLES[mode]}" + (f"　（练度「{prof.name}」）" if many else ""))
+    log.say(f"  黎明界自动工具 · 扫描角色和练度 · {TITLES[mode]}" + (f"　（练度「{prof.name}」）" if many else ""))
     OLD_PROGRESS.unlink(missing_ok=True)
     prog: Progress | None = None
     if mode == "continue":

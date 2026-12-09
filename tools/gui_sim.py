@@ -302,7 +302,7 @@ class SimKeeper:
                 self.phase = "正在取出模拟程序"
                 folder = install.install_local(local, lic)
                 self.log(f"  取出来了：{folder}")
-                self.note("  导入好以后，「导入」里的那个包可以删掉（新龙娘pcr 不动它）。")
+                self.note("  导入好以后，「导入」里的那个包可以删掉（黎明界自动工具不动它）。")
             else:
                 rel = install.latest_release()
                 self.phase = f"正在下载 PCRCalculator {rel.version}"
@@ -359,7 +359,7 @@ class SimKeeper:
             self.start_async()
 
     def auto_sync(self, wait: float = 90.0, idle_every: float = 5.0) -> str:
-        """PCRCalculator 有新版本就自动同步（界面打开时，确定新龙娘pcr 自己不用更新以后调）。返回 on / ask / ""（没有新版）。
+        """PCRCalculator 有新版本就自动同步（界面打开时，确定黎明界自动工具自己不用更新以后调）。返回 on / ask / ""（没有新版）。
         先等「查新版」那一下回来；有新版、能自动换（见 auto_why）就等没有功能在跑、模拟程序不在启动当中，再走同步那一套
         （下载 → 体检 → 通过了才换过去，旧版留着）；不能自动换就留给页面弹窗问。"""
         t0 = time.time()

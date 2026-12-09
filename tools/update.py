@@ -1,17 +1,17 @@
-"""新龙娘pcr 自己的更新：去 GitHub 看有没有新版本，有的话下载、换上，然后重新打开界面。照龙娘pcr V1.14 的 update.py 做的。
+"""黎明界自动工具自己的更新：去 GitHub 看有没有新版本，有的话下载、换上，然后重新打开界面。照龙娘pcr V1.14 的 update.py 做的。
 
 和 V1.14 不一样的地方（2026-12-02 用户定）：
 - 没有「检查更新」按钮。每次打开界面，后台自动查一次（tools/gui.py 的 check_new_version：只读版本标签，不下载、不换），
   有新版本就自动更新（2026-12-05 用户定：不再弹窗问）：没有功能在运行时跑这个文件（带 --yes），下载、检查、换上，界面自己重新打开。
   config/settings.json 里写 "update_check": false 可以关掉自动查；写 "update_auto": false 就照以前那样弹窗问。
 - 开发用的那一份（有自测、开发记录、训练的代码）不从 GitHub 更新：GitHub 上的版本里没有这些，换的时候会被当成旧文件挪走。
-- 只认新龙娘pcr 的版本：标签要比本机的新，而且那个标签里要有 MARK 这个文件（只有新龙娘pcr 有），防止把 V1.x 当成新版换上来。
+- 只认黎明界自动工具的版本：标签要比本机的新，而且那个标签里要有 MARK 这个文件（只有黎明界自动工具有），防止把 V1.x 当成新版换上来。
 - 开发版（版本号带 dev 之类、认不出大小的）一律不更新，免得把正在开发的代码换掉。
 
 其余照 V1.14：
 - 只连 GitHub（api.github.com 查版本，下载会被它带到 codeload.github.com），只认 REPO 这一个仓库。
 - 版本看的是仓库里的标签（v2.0、v2.0.1 ……），和本机的 longniang_pcr.__version__ 比。
-- 换的只是程序本身：新龙娘pcr.exe、README 这些最外层的文件，longniang_pcr、tools、assets、data 这几个文件夹里随版本发的文件。
+- 换的只是程序本身：黎明界自动工具.exe、README 这些最外层的文件，longniang_pcr、tools、assets、data 这几个文件夹里随版本发的文件。
   你的东西不动：config/settings.json、账号数据（data/account*）、游戏资料快照（data/gamedata）、data/learned、logs、tools/dev；
   PCRCalculator 的模拟程序和它下载的资源在运行目录里，也不动。
 - 换之前先把整包检查一遍（该有的文件在不在、版本号对不对、每个 .py 有没有语法错误），不对就不换；
@@ -43,9 +43,10 @@ ROOT = TOOLS.parent
 REPO = "moriruruka/pcrdawnrealm-auto"  # 只认这一个仓库（本分支自己的 Releases；没有新 tag 就不会替换任何文件）
 API = "https://api.github.com"
 UA = "xinlongniang-pcr-updater"
-EXE = "新龙娘pcr.exe"
-MARK = "longniang_pcr/sim/simulator.py"                   # 只有新龙娘pcr 有的文件：标签里没有它就不是新龙娘pcr 的版本
-NEED = (EXE, "longniang_pcr/__init__.py", MARK, "tools/gui.py", "tools/update.py")     # 新版本的包里一定要有的
+EXE = "黎明界自动工具.exe"                                  # 本分支自己打包时用的启动器名字
+EXES = (EXE, "新龙娘pcr.exe")                            # 也认得上游那张启动器的名字（本仓库不发 exe，有就用）
+MARK = "longniang_pcr/sim/simulator.py"                   # 只有本分支有的文件：标签里没有它就不是本分支的版本
+NEED = ("longniang_pcr/__init__.py", MARK, "tools/gui.py", "tools/update.py")     # 新版本的包里一定要有的（exe 可选：本仓库只发源码）
 DIRS = ("longniang_pcr", "tools", "assets", "data")       # 这几个文件夹里随版本发的文件会被换
 SKIP = ("tools/dev/", "data/learned/", "data/account", "data/gamedata/")    # 这些是你的 / 开发用的，不动
 ONLY_IF_MISSING = ("config/settings.json",)               # 你可能改过：只在没有的时候补一份
@@ -191,7 +192,7 @@ def versions(net: Net, repo: str = REPO) -> list[tuple[tuple[int, ...], str]]:
 
 
 def is_ours(net: Net, tag: str, repo: str = REPO) -> bool:
-    """这个标签是不是新龙娘pcr 的版本：里面有没有 MARK 那个文件。"""
+    """这个标签是不是黎明界自动工具的版本：里面有没有 MARK 那个文件。"""
     url = f"{net.api}/repos/{repo}/contents/{MARK}?ref={urllib.parse.quote(tag, safe='')}"
     try:
         with net.open(url):
@@ -203,7 +204,7 @@ def is_ours(net: Net, tag: str, repo: str = REPO) -> bool:
 
 
 def newest(net: Net, have: tuple[int, ...], repo: str = REPO, tries: int = 3) -> tuple[tuple[int, ...], str] | None:
-    """比本机新、而且是新龙娘pcr 的版本里最新的那个。没有返回 None。最多看 tries 个标签（每看一个要问 GitHub 一次）。"""
+    """比本机新、而且是黎明界自动工具的版本里最新的那个。没有返回 None。最多看 tries 个标签（每看一个要问 GitHub 一次）。"""
     for v, name in [t for t in versions(net, repo) if t[0] > have][:tries]:
         if is_ours(net, name, repo):
             return v, name
@@ -266,8 +267,9 @@ def check_package(pkg: Path, want: tuple[int, ...], have: tuple[int, ...] | None
         raise UpdateError(f"包里写的版本（{ver or '没写'}）和 GitHub 上的标签对不上，不换")
     if have is not None and v <= have:
         raise UpdateError("包里的版本不比现在的新，不换")
-    if (pkg / EXE).read_bytes()[:2] != b"MZ":
-        raise UpdateError(f"包里的 {EXE} 不是个程序，不换")
+    for name in EXES:
+        if (pkg / name).is_file() and (pkg / name).read_bytes()[:2] != b"MZ":
+            raise UpdateError(f"包里的 {name} 不是个程序，不换")
     for py in sorted(list((pkg / "longniang_pcr").rglob("*.py")) + list((pkg / "tools").glob("*.py"))):
         try:
             compile(py.read_bytes(), str(py), "exec")

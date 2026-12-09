@@ -1,4 +1,4 @@
-"""装依赖：新龙娘pcr.exe 第一次准备运行环境、或者发现依赖不全时，用运行环境里的 python 跑这个。只用标准库（依赖还没装的时候也能跑）。
+"""装依赖：黎明界自动工具.exe 第一次准备运行环境、或者发现依赖不全时，用运行环境里的 python 跑这个。只用标准库（依赖还没装的时候也能跑）。
 
 要装的：numpy、opencv-python（看图）、psutil（找 MuMu）、rapidocr + onnxruntime（读字）。
 都装进 %LOCALAPPDATA%\\longniang-pcr\\venv，不动电脑上别的 Python。装好以后在 %LOCALAPPDATA%\\xinlongniang-pcr\\deps_ok.json
@@ -29,7 +29,7 @@ MARK = "deps_ok.json"
 
 
 def app_dir() -> Path:
-    """新龙娘pcr 自己的运行目录（记「依赖装好了」那一笔的地方）。"""
+    """黎明界自动工具自己的运行目录（记「依赖装好了」那一笔的地方）。"""
     base = os.environ.get("LNPCR_RUNTIME") or os.path.join(os.environ.get("LOCALAPPDATA", str(Path.home() / ".cache")), "xinlongniang-pcr")
     p = Path(base)
     p.mkdir(parents=True, exist_ok=True)
@@ -70,12 +70,12 @@ def pip_install(pkgs: list[str]) -> tuple[bool, str]:
 
 
 def in_venv() -> bool:
-    """是不是在独立的运行环境（venv）里。新龙娘pcr.exe 用 %LOCALAPPDATA%\\longniang-pcr\\venv 里的 python 跑这个脚本，正常都是。"""
+    """是不是在独立的运行环境（venv）里。黎明界自动工具.exe 用 %LOCALAPPDATA%\\longniang-pcr\\venv 里的 python 跑这个脚本，正常都是。"""
     return sys.prefix != getattr(sys, "base_prefix", sys.prefix)
 
 
 def venv_dir() -> Path:
-    """运行环境的文件夹：新龙娘pcr.exe 建在 %LOCALAPPDATA%\\longniang-pcr\\venv（tools/launcher 的 mkPaths）。
+    """运行环境的文件夹：黎明界自动工具.exe 建在 %LOCALAPPDATA%\\longniang-pcr\\venv（tools/launcher 的 mkPaths）。
     只照这个固定的位置说，不从这次用的 Python 往上推——推错了会叫人删掉不该删的文件夹。"""
     return Path(os.environ.get("LOCALAPPDATA") or str(Path.home() / ".cache")) / "longniang-pcr" / "venv"
 
@@ -216,11 +216,11 @@ def ensure() -> bool:
         print(f" 这些依赖没装上：{'、'.join(still)}")
         if any(k in said for k in MANAGED):
             print(" 不是网络问题：安装工具（uv）说要装进去的那个 Python 是它自己管的那一份、不许改——")
-            print(" 照理应该装进新龙娘pcr 的运行环境（venv），可这一次用的 Python 没被当成运行环境。")
+            print(" 照理应该装进黎明界自动工具的运行环境（venv），可这一次用的 Python 没被当成运行环境。")
             print(f" 把这个文件夹删掉：{venv_dir()}")
-            print(" 再双击一次“新龙娘pcr.exe”，会重新准备运行环境再装（要联网，几分钟）。这个文件夹和龙娘pcr 共用，删了以后两个工具下次打开都会自己重新准备。")
+            print(" 再双击一次启动器（或在仓库目录里跑 tools/gui.py），会重新准备运行环境再装（要联网，几分钟）。这个文件夹与同一台机器上的上游工具共用，删了以后各自下次打开都会自己重新准备。")
         else:
-            print(" 多半是网络问题（连不上 PyPI）。检查网络（需要的话开着代理）以后，再双击一次“新龙娘pcr.exe”就会接着装。")
+            print(" 多半是网络问题（连不上 PyPI）。检查网络（需要的话开着代理）以后，再双击一次“黎明界自动工具.exe”就会接着装。")
         print(" 排查用：")
         for line in where_text():
             print(line)
@@ -236,7 +236,7 @@ def main(argv: list[str]) -> int:
         print("缺：" + "、".join(need) if need else "依赖都在。")
         return 1 if need else 0
     ok = ensure()
-    if not ok and not os.environ.get("LNPCR_NO_PAUSE"):     # 新龙娘pcr.exe 叫的时候由它等（进度窗口里是等人关窗口），这里不等
+    if not ok and not os.environ.get("LNPCR_NO_PAUSE"):     # 黎明界自动工具.exe 叫的时候由它等（进度窗口里是等人关窗口），这里不等
         try:
             input(" 按回车关闭这个窗口……")
         except EOFError:

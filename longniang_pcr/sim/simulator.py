@@ -1,6 +1,6 @@
 """模拟接入：判断模块只通过这里问 PCRCalculator。启动和关闭模拟程序、批量发请求、读结果、缓存、读游戏资料。
 
-谁开的谁关：新龙娘pcr 的窗口一打开就在后台开模拟程序（它是「主人」，退出时关掉）；跑迷宫、扫描这些子程序看到它已经开着，
+谁开的谁关：黎明界自动工具的窗口一打开就在后台开模拟程序（它是「主人」，退出时关掉）；跑迷宫、扫描这些子程序看到它已经开着，
 就直接接上去用（不再另开一个，也不关它）。没有窗口、从命令行直接跑的时候，子程序自己开、自己关。
 开着的那一个写在运行目录的 sim_server.json 里（端口、进程号、模拟程序的身份、这次加载的数据版本）。
 
@@ -73,7 +73,7 @@ class SimStatus:
     cn_version: str = ""
     program: str = ""
     owner: bool = False                           # 是不是这个进程开的（是的话退出时要关）
-    owner_pid: int = 0                            # 开它的那个进程（新龙娘pcr 的窗口或者单独跑的子程序）
+    owner_pid: int = 0                            # 开它的那个进程（黎明界自动工具的窗口或者单独跑的子程序）
     version: str = ""                             # PCRCalculator 的版本（例 2.11.1；认不出是空的）
     warm: str = ""                                # 热身过的账号数据和游戏数据（一样就不用再热身）
 
@@ -85,7 +85,7 @@ def cn_time_text(version: str) -> str:
 
 
 def default_cache_dir() -> Path:
-    """模拟程序的数据缓存（它自己下载的游戏数据和资源）默认放在新龙娘pcr 自己的运行目录里，不和桌面版的混。"""
+    """模拟程序的数据缓存（它自己下载的游戏数据和资源）默认放在黎明界自动工具自己的运行目录里，不和桌面版的混。"""
     return paths.runtime_dir() / "pcrcalc_data"
 
 
@@ -126,7 +126,7 @@ class Simulator:
     def start(self, tick: Callable[[float], None] | None = None, attach_only: bool = False) -> bool:
         """接上已经开着的模拟程序，没有就自己开一个（attach_only=True 时不自己开）。成功返回 True；
         不成功时 status 写明原因，游戏资料退回最新的快照。
-        别的进程（新龙娘pcr 的窗口）开的模拟程序还在准备：等它准备好再接上，不另开、不动它。"""
+        别的进程（黎明界自动工具的窗口）开的模拟程序还在准备：等它准备好再接上，不另开、不动它。"""
         st = self._read_state()
         if st and int(st.get("owner_pid") or 0) not in (0, os.getpid()) and _pid_alive(int(st["owner_pid"])):
             return self._wait_other(tick)
@@ -187,13 +187,13 @@ class Simulator:
             if d.get("state") == READY:
                 if self._attach():
                     return True
-                return self._off("新龙娘pcr 的窗口开着的模拟程序接不上", load_snapshot=True)
+                return self._off("黎明界自动工具的窗口开着的模拟程序接不上", load_snapshot=True)
             if d.get("state") != PREPARING or not _pid_alive(int(d.get("owner_pid") or 0)):
-                return self._off(str(d.get("reason") or "新龙娘pcr 的窗口那边的模拟程序没开成"), load_snapshot=True)
+                return self._off(str(d.get("reason") or "黎明界自动工具的窗口那边的模拟程序没开成"), load_snapshot=True)
             if tick:
                 tick(time.time() - t0)
             time.sleep(0.5)
-        return self._off("等新龙娘pcr 的窗口那边的模拟程序准备好，等了太久", load_snapshot=True)
+        return self._off("等黎明界自动工具的窗口那边的模拟程序准备好，等了太久", load_snapshot=True)
 
     def _attach(self) -> bool:
         """运行目录里记着一个开着的模拟程序、而且它能回答：接上去用。"""

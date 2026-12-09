@@ -138,7 +138,7 @@ def build(root: Path | None = None, out: Path | None = None, laps: int = LAPS, m
     root = Path(root or paths.PROJECT_ROOT)
     out_dir = Path(out or root / OUT_DIR)
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"新龙娘pcr_排查包_{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    target = out_dir / f"黎明界自动工具_排查包_{time.strftime('%Y%m%d-%H%M%S')}.zip"
     budget = max_mb * 1024 * 1024
     used, skipped, counts = 0.0, 0, {"laps": 0, "shots": 0}
     lap_dirs = runlog.lap_dirs(runlog.project_laps(root))[-laps:] if laps > 0 else []

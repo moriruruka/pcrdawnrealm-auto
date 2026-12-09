@@ -138,7 +138,7 @@ def check_afk(say: Any, cfg: dict[str, Any]) -> dict[str, Any]:
     AFK.keep_awake(False)
     say("      " + ("✓ 运行期间不让电脑自己睡眠：管用（屏幕照样可以关）。" if out["keep_awake"] else
                     "× 不让电脑睡眠在这台电脑上不管用：挂机前自己把 Windows 的「睡眠」改成「从不」。"))
-    out["toast"] = NT.toast("新龙娘pcr · 首次设置", "这是一条测试通知：看到它，说明跑完 / 停下的时候你能收到。") if bool(cfg.get("notify", True)) else None
+    out["toast"] = NT.toast("黎明界自动工具 · 首次设置", "这是一条测试通知：看到它，说明跑完 / 停下的时候你能收到。") if bool(cfg.get("notify", True)) else None
     say("      " + ("· 通知在设置里关着（notify: false），没有发。" if out["toast"] is None else
                     "✓ 右下角发了一条测试通知。没看到的话，多半是 Windows 的「请勿打扰」开着——不影响别的，只是跑完没有提醒。" if out["toast"] else
                     "× 通知没发出去。不影响别的，只是跑完没有提醒。"))
