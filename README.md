@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-512.png" width="160" alt="黎明界自动工具"></p>
+<p align="center"><img src="assets/icon-512.png" width="160" alt="黎明界自动工具"></p>
 
 # 黎明界自动工具
 

@@ -1,7 +1,8 @@
-"""把 assets/logo-256.png 导出成 Windows 图标 assets/app.ico（只做格式转换，不重新绘制）。
+"""把 assets/icon-256.png 导出成 Windows 图标 assets/icon.ico（只做格式转换，不重新绘制）。
 
 图标不是本项目另画的：沿用仓库里那张（也是程序窗口一直在用的那张），
-所以这里只做格式转换，不生成新图。
+所以这里只做格式转换，不生成新图。仓库里已带一份多尺寸 icon.ico，
+改了 PNG 才需要重跑这条。
 
     python tools/make_icon.py
 """
@@ -11,8 +12,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "assets" / "logo-256.png"
-OUT = ROOT / "assets" / "app.ico"
+SRC = ROOT / "assets" / "icon-256.png"
+OUT = ROOT / "assets" / "icon.ico"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 

@@ -4,5 +4,5 @@ psutil
 onnxruntime
 rapidocr
 
-# 可选：只用 tools/make_logo.py、tools/make_icon.py 重新生成图标时才需要
+# 可选：只用 tools/make_icon.py 重新生成图标时才需要
 # Pillow

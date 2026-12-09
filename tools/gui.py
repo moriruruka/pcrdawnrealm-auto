@@ -47,7 +47,7 @@ APP_ID = "xinlongniang-pcr"
 APP_PATH = "/xinlongniang-pcr/"
 PAGE_DIR = TOOLS / "gui_page"
 PAGE_FILES = {"/style.css": ("style.css", "text/css; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
-LOGO = ROOT / "assets" / "logo-256.png"
+LOGO = ROOT / "assets" / "icon-256.png"
 MAX_LINES = 6000
 NOISE = ("x: ", "after convert", "product: ", "nemu_connect", "connect not same day", "connect success", "disconnect")
 SILENT_S = 180.0              # 这么久收不到页面的消息，就当界面窗口没了
