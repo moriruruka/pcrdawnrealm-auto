@@ -51,15 +51,15 @@ def _no_ticket(ctx: Ctx, seen: Seen) -> bool:
 def _ceiling_note(ctx: Ctx) -> None:
     """刚进一层：按平均产出估这局最后能到多少分，记一条 ceiling 事件。
     `abort_early` 默认 observe（只算、只记、一个动作都不改）；on 时按 `abort_rule` 选判据撤退重开：
-      prob（默认）= 达标概率 < abort_p（10%）就撤，废局普遍落在低分区、达标局多在高分区；
+      prob（默认）= 达标概率 < abort_p（默认 6%）就撤，废局普遍落在低分区、达标局多在高分区；
       ub         = 乐观上界（估分 + 2.18σ）都不到分数线才撤（很少误撤，但也不救急）。
     可撤的层由 maze.abort_area_min / abort_area_max 限（默认只在第 5 层入口：第 4、5 层再撤等于整局白跑）。
     估分的系数见 score.AREA_GAIN。
 
     概率的口径：投影存在按层的系统偏差（见 score.RESID），先扣掉每层均值得到 Ŷ，
     再用 Student t 的预测分布算「这局能到分数线」的概率 p。
-    门槛 abort_p=10% 的来历：站在第 5 层入口剩约 6 分钟，重开一局平均约 60 分钟才拿到达标局，
-    两者相等即 p* = 6/60 = 10%（继续跑和重开的期望收益相同）。"""
+    门槛的来历：站在第 5 层入口剩约 6 分钟，重开一局平均约 60 分钟才拿到达标局，
+    两者相等时 p ≈ 6/60 = 10%；默认取更早撤的那一端（6%），留出余量。"""
     s, o, cfg = ctx.state, ctx.opts, ctx.cfg["maze"]
     mode = str(getattr(o, "abort_early", "off") or "off")
     rule = str(getattr(o, "abort_rule", "prob") or "prob")
@@ -88,8 +88,8 @@ def _ceiling_note(ctx: Ctx) -> None:
     a_max = int(cfg.get("abort_area_max", 5) or 5)
     if s.area < max(2, a_min) or s.area > a_max:
         # 区域 1 入口还没看到这一层的图，估分是个常数；在这里撤等于每局开局就撤，一定要挡掉。
-        # 实测（4 局回放）：区域 2~4 入口的点预测重叠严重（同一个分数段里既有 49,200 的废局也有 51,600 的达标局），
-        # 只有「区域 5 入口」的达标概率把两者分开（废局 0.008~0.084、达标局 0.75）。所以默认只在那里撤。
+        # 从跑过的对局看：区域 2~4 入口的估分重叠严重（同一个分数段里既有到不了线的局、也有能结算的局），
+        # 只有「区域 5 入口」的把握能明显分开两者。所以默认只在那里撤。
         return
     if not want:
         return

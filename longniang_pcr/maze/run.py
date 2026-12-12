@@ -200,7 +200,7 @@ def intro(log: RunLog, opts: RunOptions, cfg: dict[str, Any]) -> None:
                     f"（很少误撤；撤退不用门票）。")
         else:
             log.say(f"  提前撤退（达标概率判据）：{where}估一次这局到 {opts.settle:,} 分的把握，"
-                    f"低于 {float(mz.get('abort_p', 0.10)) * 100:.0f}% 就撤退重开（省得白跑到底；撤退不用门票）。")
+                    f"低于 {float(mz.get('abort_p', 0.06)) * 100:.0f}% 就撤退重开（省得白跑到底；撤退不用门票）。")
     picked = [f.metadata["label"] for f in opts.reroll_fields() if getattr(opts, f.name)]
     cap = mz["max_restarts_reroll"] if picked else mz["max_restarts"]
     log.say("  重开选项：" + ("、".join(picked) if picked else "一个都没勾") + f"；最多重开 {cap} 次（撤退重开不用门票）。")
@@ -316,7 +316,7 @@ def main(argv: list[str] | None = None, soak: int = 0) -> int:
         return 1
     if tuple(d["size"]) not in ((1920, 1080), (1280, 720)):      # 版面是按 1280×720 画的，按实际宽度缩放；这两个尺寸实测最稳
         log.say(f"  ! 画面是 {d['size'][0]}×{d['size'][1]}，不是常用的 1920×1080 / 1280×720：识别可能认不准"
-                f"（1280×720 省渲染；帧率别压到 30 —— 战斗逻辑帧跟着渲染帧走，压一半等于整局时间翻倍，见 docs/PLAN.md）。")
+                f"（1280×720 省渲染；帧率别压到 30 —— 战斗逻辑帧跟着渲染帧走，压一半等于整局时间翻倍）。")
 
     key = str(cfg.get("stop_key", "F12"))
     stop = StopFlag()
