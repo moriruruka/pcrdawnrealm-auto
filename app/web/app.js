@@ -1939,7 +1939,7 @@
 
   async function dataOp(op, btn) {
     if (btn) btn.disabled = true;
-    if (dataUI.text) dataUI.text.textContent = op === "derived" ? "正在让快照失效…" : "正在拉数据（备份 → 覆盖 → 体检）…";
+    if (dataUI.text) dataUI.text.textContent = op === "derived" ? "正在重建数据快照…" : "正在拉数据（备份 → 覆盖 → 校验）…";
     try {
       const data = await api("/api/data", { body: { op: op } });
       if (data.data) dataPaint(data.data);
@@ -1962,14 +1962,14 @@
     const apply = $("#data-apply");
     if (apply) {
       apply.addEventListener("click", () => {
-        if (!window.confirm("从上游拉取事实数据？会先整份备份，体检不过自动回滚。")) return;
+        if (!window.confirm("从上游拉取基础数据？会先整份备份，校验不过自动回滚。")) return;
         dataOp("apply", apply);
       });
     }
     const derived = $("#data-derived");
     if (derived) {
       derived.addEventListener("click", () => {
-        if (!window.confirm("让先验与游戏资料快照失效？下次开跑会按模拟程序的库重建快照。")) return;
+        if (!window.confirm("重建数据快照？下次开跑会按模拟程序的库重新生成。")) return;
         dataOp("derived", derived);
       });
     }

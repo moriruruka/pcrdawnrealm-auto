@@ -116,6 +116,7 @@ class RunState:
     # ---- 怎么结束的 ----
     retreat: bool = False                        # 决定撤退：回到地图就点「撤退（无报酬）」
     restart: bool = False                        # 撤退以后重开一局
+    aborted: bool = False                        # 这一局是被「分数上界不够就提前撤」撤掉的（走单独的次数预算，不占普通重开次数）
     why: str = ""                                # 为什么撤退 / 停下
     stop_all: bool = False                       # 勾了「无通行证不打并停止」：这一局要退掉，而且这一次运行到此为止
     ended: bool = False                          # 已经点过撤退或结算
@@ -127,6 +128,8 @@ class RunState:
     rejoin: bool = False                         # 换日、掉线以后正在走回这一局
     rejoin_taps: int = 0
     final_score: int | None = None               # 走到最终首领跟前时算的「打掉它能得多少分」
+    # 每进一层算的估分（2026-12-10 加：score.project / score.ceiling）。只用来记日志、校准系数，不参与决策
+    ceil_trace: list = field(default_factory=list)
 
     # ---- 名单和遗物 ----
     def join(self, unit: int | None) -> None:
@@ -204,6 +207,7 @@ class LapResult:
     cleared: bool = False
     at_final: bool = False
     restart: bool = False
+    abort: bool = False                          # 被「分数上界不够就提前撤」撤掉的一局（只计早撤预算）
     hold: bool = False                           # 停在最终首领跟前等玩家（没勾「使用门票」）
     stop_all: bool = False                       # 勾了「无票就停下」以后发现没有通行证：这一次运行到此为止（不是出错）
     why: str = ""

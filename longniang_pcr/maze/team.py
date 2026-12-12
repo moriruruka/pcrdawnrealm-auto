@@ -36,7 +36,7 @@ GLOW_LOOKS = 8              # 点完卡那张卡上闪一圈光、认不出来�
 SORT_TAPS = 3
 IME_TAPS = 2
 EMPTY_WAITS = 3
-SHORT_FIX = 2               # 成员栏人数不够时最多补编几次；补完还不够就停（绝不带着半队人去开打）——评审 astra P0
+SHORT_FIX = 2               # 成员栏人数不够时最多补编几次；补完还不够就停（绝不带着半队人去开打）
 WIPE_WAITS = 6              # 翻队伍页签：点了以后最多等这么多眼
 KEEP_LOOKS = 2              # 「普通战斗不换队」：成员栏数出来不到 5 个人时再看这么多眼（对话框刚弹出来，成员栏可能还没画全）
 START_GUARD = 120.0         # 点过「战斗开始」以后这么久之内，画面即使还被认成「队伍编组」也只等不点（首领战读盘+入场动画十几秒）
@@ -338,7 +338,7 @@ def _scan_fallback(ctx: Ctx, ed: Edit) -> bool:
 
 def _members_here(ts: TeamScreen) -> list[int] | None:
     """成员栏现在这几个人是谁（占着的格子都认得出、没有重复）；有一个认不出就返回 None。
-    不满 5 个照样返回（开局 3 人队、或者正编到一半），长短由调用方自己比（评审 astra / neon：长度要一起核）。"""
+    不满 5 个照样返回（开局 3 人队、或者正编到一半），长短由调用方自己比。"""
     units = list(ts.member_units or [])
     here: list[int] = []
     for i, m in enumerate(ts.members):
@@ -355,13 +355,13 @@ def _members_here(ts: TeamScreen) -> list[int] | None:
 
 def _cur_team(f, ed: Edit) -> list[int]:
     """这一页该编的是哪一队（首领战三份名单按页签取；别处的名单只有一份）。
-    评审 astra / neon 指出：写死 teams[0] 会在队伍 2、3 上拿队伍 1 的名单去补编。"""
+    此前的评审指出：写死 teams[0] 会在队伍 2、3 上拿队伍 1 的名单去补编。"""
     teams = list(getattr(f, "teams", ()) or ())
     if not teams:
         return []
     k = max(int(getattr(ed, "boss_tab", 0) or 0), 1) - 1
     if k >= len(teams):
-        # 多队模式下页签超出名单：宁可返回空（下面会按「没人可上」等/停），也不静默拿队伍 1 的名单去补别的队（评审 astra）
+        # 多队模式下页签超出名单：宁可返回空（下面会按「没人可上」等/停），也不静默拿队伍 1 的名单去补别的队
         return []
     out: list[int] = []
     for u in teams[k]:
@@ -373,8 +373,7 @@ def _cur_team(f, ed: Edit) -> list[int]:
 
 
 def _redo_whole(ctx: Ctx, ed: Edit, full: list[int], why: str, result: str) -> bool:
-    """退回「整栏清空、照整队重编」：差异编辑的几条退出口子共用一份重置（评审 astra / neon：
-    以前各口子各写一套，漏了 selected / clears / phase，重编时会跳卡、会提前触顶停机、还会死循环）。"""
+    """退回「整栏清空、照整队重编」：差异编辑的几条退出口子共用一份重置。"""
     ed.diff, ed.diff_bad = False, True
     ed.want, ed.fill, ed.fill_i = [], list(full), 0
     ed.fill_cleared, ed.fast_same = False, True
@@ -474,7 +473,7 @@ def _fill(ctx: Ctx, seen: Seen, ts: TeamScreen, ed: Edit) -> bool:
     order = {t: i for i, t in enumerate(ATTR_TABS)}
     full = list(ed.want or ed.fill)               # 这一场要的 5 个人（差异编辑时 ed.fill 只是要新补上的那几个）
     want = sorted(ed.fill, key=lambda u: order.get(_attr_tab(ctx, u) or "", 99))
-    if not full:                                 # 空目标才退回重扫；3 人队（开局只有 3 个）是合法的（评审 astra）
+    if not full:                                 # 空目标才退回重扫；3 人队（开局只有 3 个）是合法的
         return _scan_fallback(ctx, ed)
     if not ed.fill_cleared and not ed.fast_same:
         ed.fast_same = True
@@ -956,7 +955,7 @@ def _finish(ctx: Ctx, seen: Seen, ts: TeamScreen, ed: Edit, fill: bool) -> None:
     # 这一队「应该」有几个人：判断模块给的人里，名单上真有的那几个（开局只有 3 个人时就是 3，
     # 借不到 / 被别队占着的本来就不再上，别按 5 去补）。
     if fill and not cur:
-        # 这一页没有对应的名单（首领战只有两份 / 台账是空的）：编不出来也不该拿别的队名单去凑（评审 neon）
+        # 这一页没有对应的名单（首领战只有两份 / 台账是空的）：编不出来也不该拿别的队名单去凑
         halt(ctx, seen, "team_oob", f"队伍 {max(ed.boss_tab, 1)} 这一页没有可用的名单，停下")
     avail = [u for u in cur if u in set(ctx.state.roster)]
     need = min(5, len(avail)) if avail else 0
@@ -965,7 +964,7 @@ def _finish(ctx: Ctx, seen: Seen, ts: TeamScreen, ed: Edit, fill: bool) -> None:
     if fill and members == 0:
         if ed.fast_same and not ed.changed and ed.short_refill < SHORT_FIX and need:
             # 「一模一样就不点」判断错了：成员栏其实是空的（首领战编队页每次都是空的）。老老实实照名单补上。
-            # 必须把 phase 退回 "fill"：外层 on_team 是按 phase 派发的，停在 "done" 的话下一帧又进这儿（评审 neon）。
+            # 必须把 phase 退回 "fill"：外层 on_team 是按 phase 派发的，停在 "done" 的话下一帧又进这儿。
             ed.short_refill += 1
             _redo_whole(ctx, ed, cur, "", "empty")
             ctx.log.say("      成员栏其实是空的（刚才以为不用点）：照名单把这几个人补上。")
@@ -976,7 +975,7 @@ def _finish(ctx: Ctx, seen: Seen, ts: TeamScreen, ed: Edit, fill: bool) -> None:
             ctx.r.pause(0.5)
             return
         if need and ed.short_refill < SHORT_FIX:
-            # 等够了几眼还是空的：不是「不用点」，是刚才那几下没生效：再照名单补一次（评审 neon）
+            # 等够了几眼还是空的：不是「不用点」，是刚才那几下没生效：再照名单补一次
             ed.short_refill += 1
             _redo_whole(ctx, ed, cur, "", "empty_retry")
             ctx.log.say("      成员栏等了半天还是空的：照名单再补一次。")
@@ -984,7 +983,7 @@ def _finish(ctx: Ctx, seen: Seen, ts: TeamScreen, ed: Edit, fill: bool) -> None:
         halt(ctx, seen, "team_empty", "队伍编组里一个能上场的角色都没有，停下")
     if fill and need and members < need:
         # 防呆：说好了要 5 个人，成员栏里却只有几个人（2026-12-08 真机出过一次「战斗开始（1 人）」——
-        # 差异编辑退回整栏重编时只补了差的那一个）。补编 SHORT_FIX 次还不够就停：绝不带着半队人去开打（评审 astra）。
+        # 差异编辑退回整栏重编时只补了差的那一个）。补编 SHORT_FIX 次还不够就停：绝不带着半队人去开打。
         if ed.short_refill < SHORT_FIX:
             ed.short_refill += 1
             _redo_whole(ctx, ed, cur, "", "short")
@@ -1031,6 +1030,19 @@ def _start_battle(ctx: Ctx, seen: Seen, boss_tab: int, members: int) -> None:
     所以一律先翻到队伍 3 再点；队伍 2、3 空着也能开打。"""
     f = ctx.state.fight
     if _hold_before_start(ctx, seen):
+        return
+    if not f.teams and not (ctx.opts.keep_team and boss_tab == 0 and f.kind == "normal"):
+        # 这一场根本没问过判断模块就要点「战斗开始」：只可能是「战斗准备」上连点了两下「挑战」，第二下穿透到编队页的
+        # 「战斗开始」（ready.fight 与 team.start 两块坐标几乎重合）。2026-12-10 真机：第一层第二场只上 3 个人、
+        # 用的是上一场留下的旧队。这里绝不点，取消回地图重走这一格。
+        n = int(ctx.services.get("start_blocked", 0)) + 1
+        ctx.services["start_blocked"] = n
+        ctx.log.event("start_blocked", battle=f.kind, enemy=f.enemy, members=members, tries=n)
+        if n > 2:
+            halt(ctx, seen, "start_no_plan",
+                 f"连着 {n} 次走到「战斗开始」都没有编队方案（战斗准备上的点击穿透没恢复），停下存图")
+        ctx.log.say(f"      这一场还没问过判断模块（队是空的，成员栏里这会儿是 {members} 人）：不点「战斗开始」，先取消回地图重走这一格。")
+        tap_key(ctx, seen, "team.cancel", "取消（没编过队，不拿旧队开打）")
         return
     if not boss_tab:
         _remember_team(ctx, members)

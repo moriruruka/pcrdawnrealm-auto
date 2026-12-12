@@ -1,7 +1,7 @@
 """外圈：照排队表一局一局打。每一局新建一份状态、跑小循环，再按这一局怎么结束的决定重开、打下一局还是停下。
 
 排队表每行一个公会和局数，打完一行再打下一行；成功打完（打掉最终首领、结算）才算一局。
-不勾「打掉最终首领并结算」时只打第一行的一局，走到最终首领跟前停下。「刷分」这一行每一局现挑平均估分最高的公会。
+不勾「打掉最终首领并结算」时只打第一行的一局，走到最终首领跟前停下。「刷分」这一行每一局都按理论单局均分挑公会（不看历史成绩，见 maze/guilds.py 的 THEORY 表）。
 """
 from __future__ import annotations
 
@@ -70,8 +70,8 @@ class Session:
             self.log.say(f"  公会：{want}。")
             return want
         if self.guild_book is None:
-            self.log.say(f"  公会：{GD.SCORE_DEFAULT}（刷分的默认公会）。")
-            return GD.SCORE_DEFAULT
+            self.log.say(f"  公会：{GD.SCORE_BEST}（理论均分最高的那家）。")
+            return GD.SCORE_BEST
         guild, why = self.guild_book.pick_for_score()
         self.log.say(f"  这一局打「{guild}」：{why}。")
         return guild
@@ -190,11 +190,12 @@ class Session:
         out, opts, mz = self.out, self.opts, self.cfg["maze"]
         max_restarts = int(mz["max_restarts_reroll"] if opts.any_reroll() else mz["max_restarts"])
         miss_cap = max(1, int(mz.get("settle_max_tries", 30)))
+        abort_cap = max(1, int(mz.get("abort_max", 6)))     # 「分数上界不够就提前撤」单独的预算：连撤这么多次就停（默认关）
         plan = self.plan()
         total = sum(n for _g, n in plan)
         lap, resume = 1, bool(opts.resume)       # 「接着打进行中的一局」只对这一次的第一局有用
         for want, n in plan:
-            done = restarts = misses = 0
+            done = restarts = misses = aborts = 0
             while done < n:
                 if lap > 1 or restarts or misses:
                     self.log.say("")
@@ -204,13 +205,13 @@ class Session:
                 res = self._trip(guild, lap, total, resume)
                 resume = False
                 s = res.state or {}
-                console.progress(restarts=restarts + misses + (1 if res.restart else 0))
+                console.progress(restarts=restarts + misses + aborts + (1 if res.restart else 0))
                 if not res.ok:
                     self.log.say("  ! 回到迷宫首页以后门票（通行证）对不上" + (f"：{res.pass_note}" if res.pass_note else "") + "。请看一眼游戏里的门票数量。")
                     out.code, out.ending = 1, "停下了：门票对不上"
                     return out
                 if res.cleared:
-                    done, lap, restarts, misses = done + 1, lap + 1, 0, 0
+                    done, lap, restarts, misses, aborts = done + 1, lap + 1, 0, 0, 0
                     out.cleared += 1
                     passes = s.get("passes_before")
                     used = ("用了 1 张门票" if (passes or 0) > 0
@@ -231,6 +232,16 @@ class Session:
                     self.log.say("    工具到这里就不点了。")
                     out.ending = "停在最终首领跟前，交给你了"
                     return out
+                if res.abort:
+                    # 「分数上界不够就提前撤」：这一局不是重开失败，也不是没到分 —— 它是主动省时间。
+                    # 单独算次数，不占 restarts / misses（否则连撤几次就会被当成「重开 20 次还没打成」停掉）。
+                    aborts += 1
+                    self.log.say(f"  这一局提前撤了：{res.why or '上界不够'}")
+                    if aborts >= abort_cap:
+                        self.log.say(f"  已经连着早撤 {aborts} 次，到上限（设置里的 maze.abort_max）了，先停在这里。")
+                        out.ending = f"连着早撤 {aborts} 次，停下了"
+                        return out
+                    continue
                 if s.get("settled") == "redo":
                     misses += 1
                     self.log.say(f"  这一局没到分（估分 {res.score or 0:,}，分数线 {opts.settle:,}）：已经撤退，门票没用，不算一局。")

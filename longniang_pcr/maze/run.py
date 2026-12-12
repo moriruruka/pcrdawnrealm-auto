@@ -1,7 +1,7 @@
 """「黎明界迷宫」这一项功能的入口：把设备、识图、模拟程序、判断模块、各子流程装起来，交给外圈去打。
 
 入口只管装配和收尾（连不上、停下、出错时把话说清楚，手指抬起来）；怎么打都在各子流程里。
-模拟程序：黎明界自动工具的窗口开着的话接上它开的那一个；没有就自己开一个，结束时关掉。开打之前先热身（见 Simulator.warm_up）。
+模拟程序：新龙娘pcr 的窗口开着的话接上它开的那一个；没有就自己开一个，结束时关掉。开打之前先热身（见 Simulator.warm_up）。
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ from longniang_pcr.maze.eyes import Eyes, load_buttons
 from longniang_pcr.maze import exset as EXS
 from longniang_pcr.maze.session import Outcome, Session, summary_lines
 
-TITLE = "黎明界自动工具 · 黎明界迷宫"
+TITLE = "新龙娘pcr · 黎明界迷宫"
 FLOWS = (depart, map, status, team, battle, reward, event, shop, finish)
 TILES = 31                  # 一整局的格子数（五个区域，最后一格是最终首领）
 
@@ -188,6 +188,19 @@ def intro(log: RunLog, opts: RunOptions, cfg: dict[str, Any]) -> None:
         log.say("  选遗物奖励只选高星：遗物三选一只在星数最高的几件里挑，挑哪件还是判断模块定（星数看不出来的那次照平常选）。")
     if getattr(opts, "keep_team", False):
         log.say("  普通战斗不换队：普通战斗第一次打时，队伍里已经有 5 个人就不换人、直接开打（快，但分数会低一些）；输了照常换队重打。极难、首领战照常换队。")
+    # 分数上界（2026-12-10）：observe 只记日志，on 才真的提前撤；默认 observe，所以默认行为不变
+    abort = str(getattr(opts, "abort_early", "off") or "off")
+    if abort == "observe":
+        log.say("  分数上界：每进一层按平均产出估一次分，只记进日志，不改变任何动作。")
+    elif abort == "on":
+        rule = str(getattr(opts, "abort_rule", "prob") or "prob")
+        where = f"第 {mz.get('abort_area_min', 5)}~{mz.get('abort_area_max', 5)} 层入口"
+        if rule == "ub":
+            log.say(f"  提前撤退（上界判据）：{where}估一次这局最后能到多少分，连乐观上界（估分 + 2.18σ）都不到 {opts.settle:,} 就撤退重开"
+                    f"（很少误撤；撤退不用门票）。")
+        else:
+            log.say(f"  提前撤退（达标概率判据）：{where}估一次这局到 {opts.settle:,} 分的把握，"
+                    f"低于 {float(mz.get('abort_p', 0.10)) * 100:.0f}% 就撤退重开（省得白跑到底；撤退不用门票）。")
     picked = [f.metadata["label"] for f in opts.reroll_fields() if getattr(opts, f.name)]
     cap = mz["max_restarts_reroll"] if picked else mz["max_restarts"]
     log.say("  重开选项：" + ("、".join(picked) if picked else "一个都没勾") + f"；最多重开 {cap} 次（撤退重开不用门票）。")
@@ -314,7 +327,7 @@ def main(argv: list[str] | None = None, soak: int = 0) -> int:
     human = Human(dev, HumanParams.from_dict(cfg.get("human")), stop, idle=bool(cfg["maze"].get("idle", False)))
     runner = Runner(dev, book, human, log, stop, step_mode=False, limits=lap_limits(cfg))
     if bool(cfg.get("notify", True)):
-        runner.on_ask = lambda text: NT.toast("黎明界自动工具 · 等你点一下", text)
+        runner.on_ask = lambda text: NT.toast("新龙娘pcr · 等你点一下", text)
     recover_on = bool(opts.recover)
     blind = recover_on and not ocr.available()   # 读字的组件不在：看不见「密码 / 验证码 / 支付」这些字，就不许它往回走
     recovery = AFK.Recovery(runner, on=recover_on and not blind, relaunch=bool(cfg["maze"].get("relaunch", True)),

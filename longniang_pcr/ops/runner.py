@@ -177,13 +177,13 @@ class Runner:
             if pre is not None:
                 at = pre[1]
                 if time.monotonic() - at <= PRE_MAX_AGE and at > self._tap_at:
-                    return                       # 手里已经有一张新鲜的：别再抓（评审 astra：废图会堵住新预取）
+                    return                       # 手里已经有一张新鲜的：别再抓
                 self._pre = None
             gen = self._pre_gen
 
         def grab() -> None:
             try:
-                img, at = self._shot_at()        # 「开始抓」的时刻：点之前开始、点之后才返回的图就不算新图（评审 astra / neon）
+                img, at = self._shot_at()        # 「开始抓」的时刻：点之前开始、点之后才返回的图就不算新图
             except Exception:  # noqa: BLE001 —— 抓不到就退回普通路径
                 with self._pre_lock:
                     self.pre_err += 1
@@ -204,9 +204,8 @@ class Runner:
             if not self._pre_stuck:
                 th.join(timeout=0.4)
             if th.is_alive():
-                # 这一眼超过 0.4 秒还没抓到：不再等它，连编号一起作废（评审 astra：只加编号不清图，
-                # 它可能刚写进来，主线程再取就取到了作废的那张）。它可能是卡死在截图锁上了：
-                # 记下来，以后不再 join（不然每眼白等 0.4 秒），也绝不就地再抓一眼（会堵在同一把锁上，评审 neon）
+                # 这一眼超过 0.4 秒还没抓到：不再等它，连编号一起作废。它可能是卡死在截图锁上了：
+                # 记下来，以后不再 join（不然每眼白等 0.4 秒），也绝不就地再抓一眼（会堵在同一把锁上）
                 self._pre_stuck = True
                 self.pre_slow += 1
                 self._drop_prefetch()
@@ -228,7 +227,7 @@ class Runner:
         if self.alt_at and time.time() - self.alt_try >= 30.0:
             # 之前因为「窗口截图卡住」换成了 ADB 截图（慢十倍）：隔一会儿试着换回来，拿窗口画面和 ADB 画面比一比
             self.alt_try = time.time()
-            self._drop_prefetch()                    # 换后端之前先作废：不然这一眼会拿旧后端的图（评审 neon）
+            self._drop_prefetch()                    # 换后端之前先作废：不然这一眼会拿旧后端的图
             name = self.dev.try_window_capture()
             self.log.event("capture_alt", what="restore", name=name)
             if not str(name).startswith("ADB"):
@@ -246,7 +245,7 @@ class Runner:
                     self.alt_shots += 1
                 except Exception:  # noqa: BLE001
                     if busy:
-                        raise                            # 锁被占着时绝不回退去抢锁（会一起卡死，评审 neon）
+                        raise                            # 锁被占着时绝不回退去抢锁（会一起卡死）
                     img = self._shot()
             else:
                 img = self._shot()

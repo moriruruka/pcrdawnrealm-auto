@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import os
 import json
 import shutil
 import subprocess
@@ -36,7 +37,7 @@ from pathlib import Path
 REPO = "bwxnQAQ/xinlongniang-pcr"
 API = "https://api.github.com"
 UA = "xinlongniang-data-sync/1.0"
-DEFAULT_SRC = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm\src")
+DEFAULT_SRC = Path(os.environ.get("PCR_ROOT") or Path(__file__).resolve().parent.parent)
 
 # 只同步这些（src 下的相对路径）——事实数据
 WHITELIST = (

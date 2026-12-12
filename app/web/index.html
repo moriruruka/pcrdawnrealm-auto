@@ -244,8 +244,8 @@
               <div>
                 <h2>数据 · 跟随上游</h2>
                 <div class="muted opt-note">
-                  国服会一直加角色和关卡，这个工具的事实数据（敌人、事件、头像、先验）来自上游开源项目。
-                  「检查更新」只看看落后多少；「仅更新数据」拉下来会自动备份、体检，体检不过自动回滚。
+                  国服会一直加角色和关卡，这个工具的基础数据（敌人、事件、头像、历史战绩）来自上游开源项目。
+                  「检查更新」只看看落后多少；「仅更新数据」拉下来会自动备份并校验，校验不过自动回滚。
                 </div>
               </div>
               <span id="data-badge" class="state-pill is-idle">未检查</span>
@@ -254,7 +254,7 @@
             <div class="sim-actions">
               <button id="data-check" class="btn btn-ghost btn-sm" type="button">检查更新</button>
               <button id="data-apply" class="btn btn-gold btn-sm" type="button">仅更新数据</button>
-              <button id="data-derived" class="btn btn-ghost btn-sm" type="button">让快照重建</button>
+              <button id="data-derived" class="btn btn-ghost btn-sm" type="button">重建数据快照</button>
             </div>
           </div>
         </section>

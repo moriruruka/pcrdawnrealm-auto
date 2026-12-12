@@ -1,7 +1,8 @@
 """公会：国服现在十个公会都能选，不再只认慈乐之音。
 
 - 名字和认它用的关键字在 GUILDS 里（公会选择页上「王宫骑士团」下面还有一行（NIGHTMARE），「美食殿」有的地方写「美食殿堂」，所以按关键字认）；
-- 「刷分」= 不指定公会，让工具挑：默认咲恋救济院（用户定的），等每个打过的公会都攒了几局成绩以后，改挑平均估分最高的那个；
+- 「刷分」= 不指定公会，让工具按理论单局均分挑（THEORY 表，见 docs/GUILD_SCORE.md）：现在恒定给咲恋救济院，
+  和历史成绩无关——历史只有几十局、单局标准差 450~800 分，拿它比较 200 分的真实差距只会被噪声带走；
 - 每局走到最终首领跟前时算的“打掉最终首领能得多少分”、用了多久，按公会记在 data/learned/guilds.json。
 """
 from __future__ import annotations
@@ -28,8 +29,30 @@ NAMES = [n for n, _k in GUILDS]
 SCORE = "刷分"                  # 界面和设置里的特殊选项：让工具自己挑分最高的公会
 SCORE_DEFAULT = "咲恋救济院"
 MARKS = {"慈乐之音": "guild_cile"}      # 有名字模板的公会（没有读字的组件时也认得出）
-MIN_RUNS = 3
+MIN_RUNS = 3                     # 只给历史表做提示用，不再参与选会
 KEEP = 60                       # 每个公会留最近这么多局的成绩
+
+# ---- 理论单局均分（难度 5、满格 31 格 / 5 区域 / 普通 6 / 极难 6 / 首领 2）----
+# 分数只认件数：score = 30,400 + 200×角色 + 400×遗物。
+# 基线：非商店 43,486 分（7 局完赛实测均值，sd 777）+ 商店 6,877 分（shopplan DP 期望）= 50,363。
+# 各家只在「经济词条」上有差别，战力类词条只影响速度（每快 1 秒 ≈ +15 金币 ≈ +4 分），不进这张表。
+# 口径与推导：docs/GUILD_SCORE.md（含三席交叉质询记录）。
+THEORY_BASE = 50_363
+THEORY: dict[str, tuple[int, str]] = {
+    # 公会: (理论均分, 依据)
+    "咲恋救济院": (THEORY_BASE + 859, "商店价 ×13/15（-10% 与强化节点的 -25% 加算）：同样 27,700 币多买 4,262 币的货"),
+    "拉比林斯": (THEORY_BASE + 600, "开局白送 1 件 ★1 遗物（+400）与菈比莉斯塔加入（+200）；只在开局触发一次"),
+    "美食殿堂": (THEORY_BASE, "只有战力类词条（生命/伤害 +15%）"),
+    "破晓之星": (THEORY_BASE, "只有战力类词条（属性加成 +50%、免一次败北）"),
+    "王宫骑士团": (THEORY_BASE, "只有战力类词条"),
+    "慈乐之音": (THEORY_BASE, "只有战力类词条"),
+    "恶魔伪王国军": (THEORY_BASE, "只有战力类词条"),
+    "伊丽莎白牧场": (THEORY_BASE, "只有战力类词条"),
+    "暮光流星群": (THEORY_BASE, "只有战力类词条"),
+    "墨丘利财团": (THEORY_BASE - 1_050, "起手 +3,000 换收入 ×0.70（叠乘）：净少 4,513 币"),
+}
+# 刷分实际锁死的那家：理论均分最高的
+SCORE_BEST = max(THEORY, key=lambda g: THEORY[g][0])
 
 
 def canon(name: Any) -> str | None:
@@ -96,19 +119,30 @@ class GuildBook:
         s = self.scored(guild)
         return (sum(s) / len(s), len(s)) if s else (0.0, 0)
 
-    def pick_for_score(self, default: str = SCORE_DEFAULT, min_runs: int = MIN_RUNS) -> tuple[str, str]:
-        """「刷分」这一局打哪个公会：默认的那个还没攒够 min_runs 局就先打它；攒够了以后，别的公会里有攒够局数、平均分更高的就换过去。"""
-        d_avg, d_n = self.avg(default)
-        if d_n < min_runs:
-            return default, f"刷分默认用「{default}」（它才记过 {d_n} 局成绩，先攒够 {min_runs} 局）"
-        best, best_avg, best_n = default, d_avg, d_n
-        for g in self.runs:
+    def pick_for_score(self, default: str = SCORE_BEST, min_runs: int = MIN_RUNS) -> tuple[str, str]:
+        """「刷分」这一局打哪个公会：按理论单局均分挑，不看历史成绩。
+
+        以前是按历史平均分挑，问题是单局标准差 450~800 分、凑够 MIN_RUNS=3 局的均值标准误还有 ±580，
+        而被比较的真实差距只有 200~860 分——结果就是被噪声带着换会，最后锁死在某一家里。现在恒定给
+        理论最高的那家（SCORE_BEST，当前咲恋救济院），历史成绩只留作看板和复盘用。
+        """
+        best = default if default in THEORY else SCORE_BEST
+        for g in THEORY:                             # default 传了别的公会也按理论排一遍
+            if THEORY[g][0] > THEORY[best][0]:
+                best = g
+        score, why = THEORY[best]
+        margin = score - min(v[0] for v in THEORY.values())
+        seen = len(self.scored(best))
+        tail = f"；它自己记过 {seen} 局、历史均值 {self.avg(best)[0]:,.0f}" if seen else ""
+        return best, f"理论单局均分 {score:,} 分（比最差的公会高 {margin:,}）——{why}{tail}"
+
+    def theory_table(self) -> list[dict[str, Any]]:
+        """理论均分表，从高到低，附带历史局数与均值（历史只作参考，不参与挑选）。"""
+        out = []
+        for g, (s, why) in THEORY.items():
             a, n = self.avg(g)
-            if n >= min_runs and a > best_avg:
-                best, best_avg, best_n = g, a, n
-        if best == default:
-            return default, f"「{default}」平均估分 {d_avg:,.0f}（{d_n} 局），记过成绩的公会里它最高"
-        return best, f"「{best}」平均估分 {best_avg:,.0f}（{best_n} 局），比默认的「{default}」{d_avg:,.0f} 高"
+            out.append({"guild": g, "theory": s, "why": why, "avg": round(a) if n else None, "scored": n})
+        return sorted(out, key=lambda r: -r["theory"])
 
     def table(self) -> list[dict[str, Any]]:
         """每个打过的公会一行：局数、平均估分、最高估分、平均用时。按平均估分从高到低。"""
@@ -121,8 +155,10 @@ class GuildBook:
         return sorted(out, key=lambda r: -(r["avg"] or 0))
 
     def lines(self) -> list[str]:
+        top = self.theory_table()[0]
+        out = [f"  刷分按理论均分挑公会：{top['guild']} {top['theory']:,} 分/局（{top['why']}）。"]
         rows = [r for r in self.table() if r["scored"]]
-        if not rows:
-            return []
-        return ["  各公会的成绩（走到最终首领跟前时算的“打掉它能得多少分”）：" + "；".join(
-            f"{r['guild']} 平均 {r['avg']:,}、最高 {r['best']:,}（{r['scored']} 局" + (f"，一局约 {r['minutes']:.0f} 分钟" if r["minutes"] else "") + "）" for r in rows) + "。"]
+        if rows:
+            out.append("  各公会的成绩（走到最终首领跟前时算的“打掉它能得多少分”，只作参考）：" + "；".join(
+                f"{r['guild']} 平均 {r['avg']:,}、最高 {r['best']:,}（{r['scored']} 局" + (f"，一局约 {r['minutes']:.0f} 分钟" if r["minutes"] else "") + "）" for r in rows) + "。")
+        return out

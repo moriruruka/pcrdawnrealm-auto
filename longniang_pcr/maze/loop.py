@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from longniang_pcr.maze import score as SC
 from longniang_pcr.maze.options import RunOptions
 from longniang_pcr.ops.runner import Halt, Runner, Seen
 from longniang_pcr.maze.state import CONFIRMED, DEPARTED, INSIDE, LapResult, RunState
@@ -94,6 +95,12 @@ class Loop:
         t0, last, same = time.time(), "", 0
         ctx.came_from = prev = ""
         while True:
+            heal = getattr(ctx.judge, "heal_sim", None) if ctx.judge is not None else None
+            if heal is not None:
+                # 模拟程序跑久了会变钝（见 sim/simulator.py 的 HEAL_*）：走到这一步没人用它，正好换一个新的
+                said = heal()
+                if said:
+                    ctx.log.say(f"      {said}")
             seen = r.observe()
             mark_rejoin(ctx)
             entry = self.pages.get(seen.page)
@@ -102,6 +109,20 @@ class Loop:
                 take_over(ctx, seen, f"有一局正在进行中，画面停在「{seen.res.name}」上；这一次勾了「接着打进行中的一局」，从这里接手："
                                      "前面走过的格子我没看到，区域按地图上的数字来，名单进了队伍编组再认。")
             if entry is None or ctx.state.stage < entry.stage:
+                # 2026-12-11：上一次是在「出发」途中被杀掉 / 手停的，重开时画面就停在这一屏（出发奖励 → 开局三人），
+                # 状态还停在「没出发」，以前到这里直接停下交给人。出发奖励只是一张「拿到了什么」的弹窗，点掉它没有风险，
+                # 所以自己点「关闭」接着走；后面的「角色选择」由 depart.py 按「接着打 / 重新出发」的规矩处理（最多点 3 次）。
+                if seen.page == "dlg_depart_reward" and ctx.state.stage < CONFIRMED:
+                    n = int(ctx.services.get("depart_reward_closed", 0)) + 1
+                    ctx.services["depart_reward_closed"] = n
+                    if n <= 3:
+                        from longniang_pcr.ops.layout import BOX as _BOX
+                        r.log.say("      画面停在「出发奖励」上（上一次是出发途中停的），点「关闭」接着走。")
+                        r.log.event("depart_reward_retry", times=n, stage=ctx.state.stage)
+                        r.tap(seen, _BOX["depart_reward.close"], "关闭（出发奖励）")
+                        r.wait_leave(seen.page, 6.0)
+                        ctx.keep_going()
+                        continue
                 r.log.shot(seen.img, f"unexpected_{seen.page}", png=True)
                 r.log.event("halt", why="unexpected", page=seen.page, stage=ctx.state.stage)
                 raise Halt(f"这一步没想到会出现「{seen.res.name}」，停下")
@@ -139,7 +160,28 @@ class Loop:
             if result is not None:
                 result.seconds = round(time.time() - t0, 1)
                 result.state = ctx.state.snapshot()
+                # eff：这局的产出折算成「每小时多少分」（2026-12-10 加）。挑分数线、比两种打法靠它，别看单局分数。
+                # 撤退重打的局实际产出是 0（结算没奖励），所以 eff 按「过关才计分」算，另外把「这局若是过关的产出」也记上。
+                earned = result.score if result.cleared else 0
+                st = ctx.state
+                if result.cleared:
+                    end_kind = "cleared"
+                elif result.abort:
+                    end_kind = "abort_early"
+                elif result.hold:
+                    end_kind = "hold"
+                elif st.settled == "redo":
+                    end_kind = "redo"
+                elif result.restart:
+                    end_kind = "restart"
+                else:
+                    end_kind = "stop"
+                # 单局 eff 的均值 ≠ 真实每小时产出（E[R/T] ≠ E[R]/E[T]；
+                # 撤退局按 0 分算时，0/5min 和 0/25min 一样是 0，早撤省下的时间在均值里完全消失）。
+                # 所以这里除了 eff，还把可加的原始量 earned / seconds / end_kind 记下来，汇总时按 Σearned/Σseconds 算。
                 r.log.event("lap_end", ok=result.ok, cleared=result.cleared, at_final=result.at_final, restart=result.restart,
-                            hold=result.hold, why=result.why, seconds=result.seconds,
+                            hold=result.hold, abort=result.abort, end_kind=end_kind, end_area=st.area,
+                            why=result.why, seconds=result.seconds, score=result.score, earned=earned,
+                            eff=SC.per_hour(earned, result.seconds), eff_if_cleared=SC.per_hour(result.score, result.seconds),
                             pre=getattr(r, "pre_used", 0), alt=getattr(r, "alt_rescues", 0))
                 return result

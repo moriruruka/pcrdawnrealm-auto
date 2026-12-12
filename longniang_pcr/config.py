@@ -26,7 +26,18 @@ DEFAULTS: dict[str, Any] = {
         "battle_timeout": 300,         # 一场战斗最多等多少秒（首领战派几队就乘几）
         "max_restarts": 3,             # 最多重开几次
         "max_restarts_reroll": 20,     # 勾了任何一个重开选项时最多重开几次
+        # 「分数上界不够就提前撤」（选项 abort_early=on 时才用；默认 off，observe = 只记日志不改动作）：
+        "abort_area_min": 5,           # 从第几层起才允许撤。实测只有「区域 5 入口」这一处有分辨力（见 docs/DECISIONS.md §9.9）
+        "abort_area_max": 5,           # 最多在第几层撤；第 5 层之后没有层了
+        "abort_p": 0.06,               # 达标概率低于这个数才撤。2026-12-11：按 11 局重标残差后精确算过——0.06~0.09 都能抓 4/8 废局且不误撤，
+                                       # 0.10 会误撤那局 51,000（它 p=0.0918），0.09 只剩 0.0018 余量，所以取 0.06（与 p=0.0542 的废局留边界，与达标局有 1.5 倍余量）
+        "abort_max": 6,                # 连着早撤这么多次就先停（别一直空转）
         "settle_max_tries": 30,        # 勾了「打掉最终首领并结算」又定了分数线：最多允许这么多局没到分
+        # 无解就重开（只对勾了的重开选项生效）：勾的硬条件在这张图上根本满足不了时，不凑合走一条不满足的路，
+        # 直接撤退重开。只对 hard_restart_areas 里的层生效（默认空 = 关，照老行为凑合走）；hard_restart_max 是一局最多几次。
+        # 依据：有 skip 的 5 局均值 49,760、0/5 过线；没 skip 的 7 局均值 51,143、5/7 过线（docs/DECISIONS.md §9.8）。
+        "hard_restart_areas": "",      # 例 "1,2"：第 1、2 层无解就撤退重开
+        "hard_restart_max": 0,         # 一小局最多这样重开几次（0 = 关）
         "unknown_event": "first",      # 没见过的事件："first" 选第 1 项往下走，"ask" 停下交给玩家
         "slot_bet": False,             # 老虎机赢了第一把以后的「再较量一次！」押不押
         "route_values": {},            # 改某种格子的分值，例 {"event": 550}；不写的用 route.TILE_VALUES
@@ -66,7 +77,7 @@ DEFAULTS: dict[str, Any] = {
               "robust_eta": 0.3,                         # robust 口径里「最差那一场」占多少（0 = 只看中位）
               "verify_top": 3},                          # 粗筛（1 个种子）之后，前几名补齐 5 个种子再排名（两阶段多保真）
     # PCRCalculator 的模拟程序。server_dir：它的 server 文件夹（或者装它的文件夹）；不写 = 首次设置时下载的那一份
-    # persistent_data_path：它自己下载的游戏数据和资源放哪（不写 = 黎明界自动工具运行目录里的 pcrcalc_data）
+    # persistent_data_path：它自己下载的游戏数据和资源放哪（不写 = 新龙娘pcr 运行目录里的 pcrcalc_data）
     "sim": {"server_dir": "", "port": 18200, "persistent_data_path": "", "ready_timeout": 900},
     # 账号数据里扫不到的：阿尔法强化（黎明界的强化树）这一版还不扫，全部点满了就写 true
     "account": {"alpha_all": False},

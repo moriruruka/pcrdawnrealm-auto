@@ -11,6 +11,7 @@ r"""把一局的实测数据整套归档：事件流、截图、报告、采样�
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import shutil
 import sqlite3
@@ -20,7 +21,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm\src")
+SRC = Path(os.environ.get("PCR_ROOT") or ROOT)
 LAPS = SRC / "logs" / "laps"
 ARCH = ROOT / "data" / "laps_archive"
 CACHE = Path.home() / "AppData" / "Local" / "xinlongniang-pcr" / "sim_cache.sqlite"

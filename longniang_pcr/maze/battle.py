@@ -44,6 +44,8 @@ HP_NEAR = 0.10              # 「差不多」= 相差不到总血量的这么多
 ENEMY_TRIES = 2
 HOPELESS_SHARE = 0.95        # 换队以后模拟打掉不到这个比例：不再重打（一场极难要一分半钟，重打只是再输一次）
 WIN_WAITS = 3
+CHALLENGE_GUARD = 3.0      # 点过「挑战」以后这么久之内不再点：游戏正在切「队伍编组」，中间那几帧仍被认成「战斗准备」，
+                           # 再点一下会落在编队页的「战斗开始」上（两处坐标几乎重合，2026-12-10 真机：于是上一场的旧队直接开打，3 人上场）
 
 
 # ---------------------------------------------------------------- 战斗准备
@@ -69,6 +71,10 @@ def on_ready(ctx: Ctx, seen: Seen) -> None:
     f = s.fight
     if f is None or f.result is True:            # 不是从地图上走过来的（事件里打起来的那种）：从画面上的敌人看是哪种战斗
         f = s.fight = _guess_fight(ctx, seen)
+    ch = ctx.services.get("challenge")
+    if isinstance(ch, dict) and ch.get("fight") is f and time.time() - ch["at"] < CHALLENGE_GUARD:
+        ctx.r.pause(0.3)                         # 刚点过「挑战」：等游戏把编队页画出来，绝不连点（连点 = 穿透成「战斗开始」）
+        return
     if not f.enemy_read and not _read_enemy(ctx, seen, f):
         ctx.keep_going()
         return
@@ -76,6 +82,7 @@ def on_ready(ctx: Ctx, seen: Seen) -> None:
         halt(ctx, seen, "relics_unsure", f"要开打了，但遗物清单拿不准（地图上写着 {s.hud.relics} 件，我记的是 {len(s.relics)} 件"
              + ("，接手以后还没核对过" if s.took_over and not s.relics_seen else "") + "），停下")
     team.reset(ctx)
+    ctx.services["challenge"] = {"at": time.time(), "fight": f}   # 点完记时间：CHALLENGE_GUARD 之内不再点（见上面）
     tap_key(ctx, seen, "ready.fight", "挑战")
 
 
@@ -385,6 +392,16 @@ def _record(ctx: Ctx, f: Fight, won: bool, real: float | None, game: int | None)
     ctx.log.battle(rec)
     ctx.log.event("battle_end", result="win" if won else "lose", battle=f.kind, enemy=f.enemy, quest=f.quest, attempt=f.attempt,
                   teams=rec["队伍"], predicted=rec["预计"], game=game, seconds=rec["现实秒"])
+    # 2026-12-11：首领战「模拟判赢、真打却输」记一笔（data/learned/boss_miss.json）。这不是本工具的 bug，
+    # 是模拟程序（第三方 PCRCalculatorServer）对个别首领的机制估得偏乐观：区域 3 首领 770331901 实测判 100% 赢、
+    # 41.7 秒打掉 100%，真打 32 秒全灭、只打掉 63%，离线复算仍是 5/5 全赢。记下来，下次判它时提醒一句。
+    if f.kind == "boss" and not won and f.predicted.get("赢") is True and ctx.judge is not None:
+        try:
+            ctx.judge.miss.note(f.quest, hp_share(f))
+            ctx.log.event("boss_miss", quest=f.quest, enemy=f.enemy, share=hp_share(f),
+                          times=ctx.judge.miss.times(f.quest), predicted=dict(f.predicted))
+        except Exception:  # noqa: BLE001 —— 记不下来不影响这一局
+            pass
 
 
 # ---------------------------------------------------------------- 打赢了

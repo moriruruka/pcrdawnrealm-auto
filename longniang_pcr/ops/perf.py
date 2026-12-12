@@ -143,7 +143,7 @@ class _RateInfo(ctypes.Structure):
 class Gate:
     """把模拟程序关进一个 Job 对象，用 CPU 速率上限给它设硬闸门。设不上就 active=False，调用方照原来的样子跑。
 
-    2026-12-07 评审（astra）指出的问题：以前 set_rate / set_priority 的返回值被丢掉，_start_gate 无条件记 ok=True，
+    的问题：以前 set_rate / set_priority 的返回值被丢掉，_start_gate 无条件记 ok=True，
     限速失败也会被记成成功。现在两个 setter 都把「这一次成没成、错误码多少」留在 last 里，
     由调用方决定怎么记；关闭时也要核对「速率真的放开了、优先级真的还原了」再关句柄。
     另外 OpenProcess / AssignProcessToJobObject 的错误码在 CloseHandle **之前**取（CloseHandle 成功不会改 last error，
@@ -188,7 +188,7 @@ class Gate:
         except Exception as e:  # noqa: BLE001 —— 设不上照常跑
             self.why = f"{type(e).__name__}: {e}"
 
-    _K32: Any = None                    # 模块级缓存：每次切档都新建 WinDLL 包装并重写 6 个 argtypes 太浪费（评审 neon）
+    _K32: Any = None                    # 模块级缓存：每次切档都新建 WinDLL 包装并重写 6 个 argtypes 太浪费
 
     @classmethod
     def _k32(cls) -> Any:

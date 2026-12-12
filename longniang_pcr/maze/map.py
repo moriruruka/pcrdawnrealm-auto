@@ -13,6 +13,7 @@ from longniang_pcr.maze.route import KIND_NAMES, Need, Route, best_route, row_na
 from longniang_pcr import paths
 from longniang_pcr.ops.runner import Halt, Seen
 from longniang_pcr.ops.stop import Stopped
+from longniang_pcr.maze import score as SC
 from longniang_pcr.maze.score import score_if_cleared
 from longniang_pcr.maze.state import CONFIRMED, INSIDE, Fight, LapResult
 from longniang_pcr.ops.vision.routes import EDGE_THR
@@ -47,6 +48,73 @@ def _no_ticket(ctx: Ctx, seen: Seen) -> bool:
     return False
 
 
+def _ceiling_note(ctx: Ctx) -> None:
+    """刚进一层：按平均产出估这局最后能到多少分，记一条 ceiling 事件。
+    `abort_early` 默认 observe（只算、只记、一个动作都不改）；on 时按 `abort_rule` 选判据撤退重开：
+      prob（默认）= 达标概率 < abort_p（10%）就撤，废局普遍落在低分区、达标局多在高分区；
+      ub         = 乐观上界（估分 + 2.18σ）都不到分数线才撤（很少误撤，但也不救急）。
+    可撤的层由 maze.abort_area_min / abort_area_max 限（默认只在第 5 层入口：第 4、5 层再撤等于整局白跑）。
+    估分的系数见 score.AREA_GAIN。
+
+    概率的口径：投影存在按层的系统偏差（见 score.RESID），先扣掉每层均值得到 Ŷ，
+    再用 Student t 的预测分布算「这局能到分数线」的概率 p。
+    门槛 abort_p=10% 的来历：站在第 5 层入口剩约 6 分钟，重开一局平均约 60 分钟才拿到达标局，
+    两者相等即 p* = 6/60 = 10%（继续跑和重开的期望收益相同）。"""
+    s, o, cfg = ctx.state, ctx.opts, ctx.cfg["maze"]
+    mode = str(getattr(o, "abort_early", "off") or "off")
+    rule = str(getattr(o, "abort_rule", "prob") or "prob")
+    if mode == "off" or s.history_unseen:          # 中途接手的估不准（接手前的普通/极难战看不到），不算
+        return
+    c, rl = s.hud.chars, s.hud.relics
+    if c is None or rl is None:
+        return
+    n, e = s.moves.count("normal"), s.moves.count("extreme")
+    proj = SC.project(c, rl, n, e, s.area)
+    lower = SC.lower_bound(c, rl, n, e, s.area)      # 悲观测算（扣掉历来的高估、留 t 区间）
+    upper = SC.ceiling(c, rl, n, e, s.area)          # 乐观上界（估分 + 2.18 个标准差），「ub」判据用它
+    want = int(o.settle or 0)
+    p = SC.p_clear(c, rl, n, e, s.area, want)
+    p_abort = float(cfg.get("abort_p", 0.10) or 0.10)
+    moves = len(s.moves)
+    s.ceil_trace.append({"area": s.area, "moves": moves, "proj": proj, "lower": lower, "p": round(p, 4), "want": want})
+    ctx.log.event("ceiling", area=s.area, moves=moves, chars=c, relics=rl, normal=n, extreme=e,
+                  coins=s.hud.coins, proj=proj, lower=lower, upper=upper, p=round(p, 4), want=want,
+                  p_abort=p_abort, mode=mode, rule=rule)
+    ctx.log.say(f"      估一下：照现在的进度，这局最后大约 {proj:,} 分（扣掉历来的高估，悲观 {lower:,}）"
+                + (f"，到 {want:,} 分的把握约 {p * 100:.0f}%" if want else "") + "。")
+    if mode != "on" or s.retreat:
+        return
+    a_min = int(cfg.get("abort_area_min", 5) or 5)
+    a_max = int(cfg.get("abort_area_max", 5) or 5)
+    if s.area < max(2, a_min) or s.area > a_max:
+        # 区域 1 入口还没看到这一层的图，估分是个常数；在这里撤等于每局开局就撤，一定要挡掉。
+        # 实测（4 局回放）：区域 2~4 入口的点预测重叠严重（同一个分数段里既有 49,200 的废局也有 51,600 的达标局），
+        # 只有「区域 5 入口」的达标概率把两者分开（废局 0.008~0.084、达标局 0.75）。所以默认只在那里撤。
+        return
+    if not want:
+        return
+    # 两种判据（用户 2026-12-11 要的，界面上可选）：
+    #   prob = 达标概率低于 abort_p（默认，实测有分辨力：废局 4%~29%、达标局 76%）
+    #   ub   = 连乐观上界 upper（估分 + 2.18σ）都不到分数线（只在铁定废的局触发，几乎不误伤，但救不回 50,000 这种）
+    if rule == "ub":
+        # 上界判据：乐观上界（估分 + 2.18σ）都不到分数线才撤。等价于「达标概率 < 2.5%」，
+        # 只在铁定废的局触发（实测一天下来几乎不触发），不误伤，但也救不回「估分刚差一点」的局。
+        if upper >= want:
+            return
+        why = (f"照现在的进度，这局再乐观也只有 {upper:,} 分，到不了 {want:,}"
+               f"（估分 {proj:,}、悲观 {lower:,}）：第 {s.area} 层入口就撤，省得白跑到底")
+    else:
+        if p >= p_abort:
+            return
+        why = (f"照现在的进度，这局到 {want:,} 分的把握只有 {p * 100:.0f}%"
+               f"（大约 {proj:,}、悲观 {lower:,}）：第 {s.area} 层入口就撤，省得白跑到底")
+    ctx.log.say(f"      {why}。")
+    ctx.log.event("abort_early", area=s.area, proj=proj, lower=lower, upper=upper, p=round(p, 4), p_abort=p_abort,
+                  want=want, rule=rule)
+    s.want_retreat(why, restart=True)
+    s.aborted = True                             # 让 session 把它算进「早撤」预算，不占普通重开次数
+
+
 # ---------------------------------------------------------------- 地图
 def on_map(ctx: Ctx, seen: Seen) -> LapResult | None:
     s, r, t = ctx.state, ctx.r, ctx.state.tmp
@@ -69,11 +137,17 @@ def on_map(ctx: Ctx, seen: Seen) -> LapResult | None:
     view = ctx.eyes.map_view(seen.img)
     rc = view.reachable
     r.log.event("tiles", area=view.area, reachable=[[x.x, x.ly, x.label] for x in rc], total=len(view.tiles))
+    entered = False
     if view.area and view.area != s.area and rc:
         s.enter_area(view.area)
         console.progress(area=s.area)
+        entered = True
     if rc:                                       # 有发光的格子 = 这一格的内容处理完了，数字是稳定的
         _read_hud(ctx, seen)
+        if entered:                              # 进新的一层：记一条估分（默认只记，不改动作）
+            # 指出：这一段原来放在 _read_hud 之前，读到的是上一层最后一格之前的旧 HUD
+            # （区域 3 的首领会给 +2 角色 +1 遗物 = 800 分，全被漏掉），采出来的 ceiling 会系统性偏低。必须放在读 HUD 之后。
+            _ceiling_note(ctx)
         t.fresh_relics.clear()
         if not s.retreat and status.needed(ctx):  # 遗物清单拿不准（接手的一局 / 和地图上的数对不上）：先照「现在的状况」重读
             status.open_from_map(ctx, seen)
@@ -310,13 +384,38 @@ def _accept(ctx: Ctx, route: Route, col: int, starts: list[int]) -> bool:
 
     重开是拿时间换分数，所以先算账：不设条件的最优路线能拿多少（free），带条件的最优能拿多少（route）。
     差额没到 maze.reroll_min_gain 就不为这条条件重开（或者不为它牺牲路线），照 free 走 —— s.route 换成 free，
-    后面的选格、日志、plan 事件都用它。离线实测（_probe/p4_reroll.py）四条条件在 14 张真地图上一共只值 0~100 分，
+    后面的选格、日志、plan 事件都用它。离线实测四条条件在 14 张真地图上一共只值 0~100 分，
     而重开一次要白跑 60~170 秒。
     """
     s = ctx.state
     s.route = route
     floor = float(ctx.cfg["maze"].get("reroll_min_gain") or 0.0)
     need = need_for(ctx)
+    # 勾的硬条件在这张图上根本满足不了（route.ok=False 而不是「满足但要少拿分」）：照旧是凑合走一条不满足条件的路，
+    # 实测这种局大多到不了分数线。
+    # maze.hard_restart_areas 里的区域改成「无解就撤退重开」；只在前几层这么做——那里重开只白跑一两分钟。
+    if (not route.ok and not route.unsure and not route.dead_end and (need.marks or need.extremes or need.no_shop)):
+        areas = {int(x) for x in str(ctx.cfg["maze"].get("hard_restart_areas") or "").replace("，", ",").split(",") if x.strip().isdigit()}
+        cap = int(ctx.cfg["maze"].get("hard_restart_max") or 0)
+        if cap > 0 and s.area in areas:
+            used = int(ctx.services.get("hard_restarts", 0) or 0)
+            option = _reroll_label(ctx)
+            why = f"区域 {s.area}：{route.why}"
+            if used < cap:
+                ctx.services["hard_restarts"] = used + 1
+                ctx.log.say(f"      {why}（勾了「{option}」）：这张图满足不了，撤退重开这一局（第 {used + 1}/{cap} 次）。")
+                ctx.log.event("reroll_hard", area=s.area, col=s.col, why=route.why, option=option,
+                              n=used + 1, cap=cap, value=round(route.value, 1), routes=route.routes)
+                ctx.log.event("restart", **events.restart(层=s.area, 列=s.col, 原因=route.why, 选项=option,
+                                                        第几次重开=used + 1))
+                s.want_retreat(why, restart=True)
+                return False
+            ctx.log.say(f"      {why}：这张图满足不了，但硬重开已经用满 {cap} 次，这一次照不设条件的最优路线走。")
+            ctx.log.event("reroll_hard_capped", area=s.area, col=s.col, why=route.why, n=used, cap=cap)
+            free = _plan(ctx, col, starts, Need())
+            if free.ok:
+                s.route = free
+                return True
     if floor > 0 and starts and not route.unsure and not route.dead_end and (need.marks or need.extremes or need.no_shop):
         free = _plan(ctx, col, starts, Need())
         if free.ok:

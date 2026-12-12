@@ -78,7 +78,8 @@ def _lap_over(ctx: Ctx, seen: Seen) -> LapResult:
     if note:
         r.log.say(f"      通行证：{note}。")
     why = "打完最终首领，已结算" if s.cleared else s.why
-    return LapResult(ok=ok, cleared=s.cleared, at_final=s.at_final, restart=s.restart, stop_all=s.stop_all, why=why, pass_note=note, score=s.final_score)
+    return LapResult(ok=ok, cleared=s.cleared, at_final=s.at_final, restart=s.restart, abort=s.aborted,
+                     stop_all=s.stop_all, why=why, pass_note=note, score=s.final_score)
 
 
 def _pass_check(ctx: Ctx, seen: Seen) -> tuple[bool, str]:

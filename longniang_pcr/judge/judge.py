@@ -33,6 +33,7 @@ from longniang_pcr.judge import search as S
 from longniang_pcr.judge import opening as O
 from longniang_pcr.judge import pools as P
 from longniang_pcr.judge.answers import BATTLE_CN, Choice, TeamAnswer
+from longniang_pcr.judge.misses import MissBook
 from longniang_pcr.judge.onet import Budget, Shooter as _Shooter, full_one, quick_one
 from longniang_pcr.judge.prior import CHOICE_BASE_W, UNIT_ORDER_W, Priors
 from longniang_pcr.judge.search import SEEDS, Evaluator, QuestInfo, Situation, Team, norm
@@ -56,6 +57,10 @@ PRE_KINDS = ("pre_one", "pre_boss")   # 进入区域 3 / 区域 5 以后趁道�
 PRE_SLICE = 12.0                # 提前算首领一次连着算多久，到了就排到后台别的题后面（普通战、极难的提前算也轮得到）
 PRE_CARRY = 8                   # 局面变了（来了人、拿了遗物、金币变了）换新局面接着算：上一个局面最好的几队带过去当起点
 PRE_TRUST = 8.0                 # 打首领时提前算的局面就是现在这个、在这个局面上至少算了这么久：几队接力直接用它的方案，不再快速判断
+# 提前算首领时，局面比到哪一层算「同一个」：看阵容、遗物、难度、借来的角色，**不看金币**。
+# 2026-12-11 实测：金币一变（逛完商店 8,715 → 405）就让整道提前算重开，一局重开了 5 次、后台永远收敛不了；
+# 而金币只喂给「普攻强化 = 金币 × 0.01」那一件遗物，同一队打同一只首领、金币取 405 / 4,000 / 8,715，
+# 结果几乎不变。所以金币不参与比较。
 FULL_ONE = {"cores": 2, "patience": 3, "top_repl": 3, "repl_rounds": 2}    # 普通 / 极难的完整方法（文档「普通战斗和极难战斗」）
 BACKGROUND_STEPS = 40           # 一道题后台最多算这么多步
 # 道中提前算连结印记（2026-12-05 你要的）：下一格是连结印记格子时，后台把五个属性的随机印记 ×3 一起量，到了印记页面直接挑
@@ -133,6 +138,8 @@ class Judge:
         self._marks: dict[tuple, _MarkPre] = {}        # 道中提前算的连结印记（见 pre_marks；只留最新的一个局面）
         self._nudge = threading.Event()                # 排进了提前算印记：正在算的首领一段先停下让它（它要赶在走到印记格之前算完）
         self._thread: threading.Thread | None = None
+        # 判错过哪些首领（模拟程序判赢、真打却输）：记在 data/learned/boss_miss.json，判它的时候提醒一句（2026-12-11）
+        self.miss = MissBook(Path(self.root) / "data" / "learned" / "boss_miss.json")
 
     # ---------------------------------------------------------------- 开始和结束
     def start(self) -> None:
@@ -177,7 +184,7 @@ class Judge:
         if not pid:
             return
         from longniang_pcr.ops import perf as PF
-        # 2026-12-07 评审（neon）指出的优先级倒挂：低档位时 PF.plan(...)[2] 是「空闲」（0x40），比后台的「低于正常」
+        # 2026-12-07 指出的优先级倒挂：低档位时 PF.plan(...)[2] 是「空闲」（0x40），比后台的「低于正常」
         # （0x4000）还低，当场答题反而抢不过后台。Windows 的优先级常量不是数值单调的，别拿 min/max 比大小：
         # 这里直接定成「前台普通、后台低于正常」——档位只管线程数（perf.apply 在开局时设过），闸门只管前后台的相对高低。
         self._fg_prio, self._bg_prio = PF.NORMAL, PF.BELOW_NORMAL
@@ -198,7 +205,7 @@ class Judge:
     def _gate_mode(self, live: bool) -> tuple[bool, dict[str, Any]]:
         """live=True：当场答题，放开；False：后台，压到 bg_share + 低于正常。
 
-        2026-12-07 评审（astra）：以前把 set_rate / set_priority 的返回值丢掉，前台切档失败时带着后台的 10%/30%
+        以前把 set_rate / set_priority 的返回值丢掉，前台切档失败时带着后台的 10%/30%
         额度答题，日志还显示正常。现在两个调用各自核对，档位变了才记一笔（后台每步都会调用，不能每次都刷）。"""
         gate = self._cgate
         if gate is None:
@@ -215,7 +222,7 @@ class Judge:
         return detail["ok"], detail
 
     def _ensure_gate(self) -> None:
-        """模拟程序重启后换了进程号：闸门要跟着重绑，否则新进程完全不受限（评审 neon 第 4 条）。"""
+        """模拟程序重启后换了进程号：闸门要跟着重绑，否则新进程完全不受限。"""
         pid = int(getattr(self.sim.status, "pid", 0) or 0)
         if not pid or pid == getattr(self, "_gate_pid", 0):
             return
@@ -296,6 +303,18 @@ class Judge:
             self.priors.set_lent(lent)
         return Situation.of(s.roster if roster is None else roster, relics, coins, self.difficulty, lent)
 
+    def _same_squad(self, a: Situation | None, b: Situation | None) -> bool:
+        """两个局面是不是「同一套阵容、同一批遗物、同一难度、同一批借来的角色」。金币不参与比较（见文件头那段）。
+        2026-12-11：提前算首领原来是拿 spec 里的 Situation 整体比（含金币），金币一变就整道重开；
+        实测一局在首领前重开了 5 次（285 场 / 41 秒、359 场 / 47 秒、366 场 / 47 秒全白跑），
+        打首领时只能拿 7.8 秒的快速判断顶着。金币只影响「普攻强化」这一类遗物（金币 × 0.01 加成），
+        同一队打同一只首领、金币取 405 / 4,000 / 8,715 三种，结果几乎不变，所以金币干脆不参与比较。"""
+        if a is None or b is None:
+            return False
+        return (tuple(a.roster) == tuple(b.roster) and tuple(a.relics) == tuple(b.relics)
+                and int(a.difficulty) == int(b.difficulty)
+                and tuple(getattr(a, "borrowed", ()) or ()) == tuple(getattr(b, "borrowed", ()) or ()))
+
     def _quest_info(self, ids: Iterable[int]) -> dict[int, QuestInfo]:
         return {q: QuestInfo(q, self.gd.quests[q].kind == "boss", sum(e.hp for e in self.gd.quests[q].enemies)) for q in ids}
 
@@ -315,6 +334,35 @@ class Judge:
             raise JudgeDown("判断模块还没启动")
         if not self.sim.ready:
             raise JudgeDown(f"模拟程序不能用了（{self.sim.status.reason}），也还没有训练数据")
+
+    def heal_sim(self) -> str:
+        """模拟程序变钝了（同一批的单场耗时是平时的几十倍，见 sim/simulator.py 的 HEAL_*）：挑一个没人用它的时候
+        换一个新的，再热身一遍。返回一句话（换了就说，没换返回 ""）。调用方：迷宫小循环每走一步问一次。"""
+        sim = getattr(self, "sim", None)
+        if sim is None or not getattr(sim, "needs_heal", False) or not sim.ready:
+            return ""
+        if not self._work.acquire(timeout=1.0):
+            return ""                                    # 后台正在算：这一轮别抢，下一轮再说
+        try:
+            if not getattr(sim, "needs_heal", False):
+                return ""
+            ratio = sim.slow_ratio()
+            why = f"上一批单场耗时是平时的 {ratio:.0f} 倍" if ratio else "上一批算得特别慢"
+            ok = sim.restart(why)
+            if not ok:
+                ok = sim.start()                          # 换新的时候没起来（网络抖动这种）：再试一次
+            if not ok:
+                self.log.event("sim_heal", ok=False, why=why, reason=str(sim.status.reason)[:300])
+                return f"模拟程序{why}，想换一个新的没换成（{sim.status.reason}）：这一局先接着用缓存和训练数据"
+            try:
+                sim.warm_up(self.account, self.difficulty)
+            except Exception as e:  # noqa: BLE001 —— 热身没成不挡着接着打（真用到那个角色时模拟程序会现下）
+                self.log.event("sim_heal", ok=True, warm=False, why=why, reason=str(e)[:200])
+                return f"模拟程序{why}，换了一个新的（端口 {sim.status.port}），热身没成：{str(e)[:80]}"
+            self.log.event("sim_heal", ok=True, warm=True, why=why, port=sim.status.port, ratio=ratio)
+            return f"模拟程序{why}，换了一个新的（端口 {sim.status.port}，热身好了）"
+        finally:
+            self._work.release()
 
     def _limit(self, what: str) -> float:
         return float(self.limits.get(what, 5))
@@ -450,7 +498,7 @@ class Judge:
             quick_one(ev, quests, sit.roster, size, Budget(deadline=time.time() + GRACE, max_teams=1), prior, exclude=lost)
             fin = sh.finals(1, budget_check=False, within=sit.roster, size=size)
         if not fin:
-            # 评审（astra）第 4 条：场数耗尽后留下的常常是半截结果，别回空队、也别让它当败局。
+            # 场数耗尽后留下的常常是半截结果，别回空队、也别让它当败局。
             # 这里只按先验排一队出来顶上（没模拟过），并在 reason/method 里写明，方便运行记录里认出来。
             out_of_budget = self._out_of_budget(ev)
             if out_of_budget:
@@ -576,6 +624,13 @@ class Judge:
                           + (f"；最后 {spare} 队是保险队" if spare else ""))
             else:
                 reason = f"按模拟打不过：最接近的一队打掉 {plan.share * 100:.0f}%"
+        # 模拟判赢、真打却输过的首领（见 judge/misses.py）：这次判定再乐观，也只当参考，日志里说明白
+        note = self.miss.warn(quest) if pred.get("赢") else ""
+        if note:
+            pred["失信"] = self.miss.times(quest)
+            if self.log is not None:
+                self.log.event("boss_miss_warn", quest=quest, times=int(pred["失信"]), 预计=dict(pred), note=note)
+            reason = f"{reason}；{note}"
         return TeamAnswer(teams, names=[[self.units.get(u, str(u)) for u in t] for t in teams], predicted=pred, sims=ev.sims,
                           reason=lead + reason, seconds=round(time.time() - t0, 2), spare=spare, method=method)
 
@@ -943,6 +998,10 @@ class Judge:
             if st is not None and not st.cancel:
                 return ""                                     # 这个局面已经在算 / 算完了
             olds = [(k, v) for k, v in self._full.items() if k[0] in PRE_KINDS and k[2] == (quest,) and not v.cancel]
+            # 2026-12-11：局面只差金币（逛完商店金币从 8,715 掉到 405）就整道重开，实测一局重开 5 次、
+            # 后台永远在「重新收敛」，打首领时只剩 7.8 秒的快速判断。只要是同一套阵容同一批遗物，就接着算，不重开。
+            if any(self._same_squad(v.spec[1], sit) for _k, v in olds):
+                return ""
             prev = max((v for _k, v in olds), key=lambda v: v.started, default=None)
             for k, v in olds:
                 v.cancel = True                               # 上一个局面的停下（记账留在它身上：带好队过来用）
@@ -1009,7 +1068,7 @@ class Judge:
         return list(dict.fromkeys(norm(t) for t in out if t))[:PRE_CARRY + self.boss_teams]
 
     def _pre_lead(self, st: _Full, sit: Situation) -> str:
-        same = st.spec[1] == sit
+        same = self._same_squad(st.spec[1], sit)
         took = f"这个局面算了 {st.seconds:.0f} 秒、比了 {st.sims} 场" if same else "现在这个局面还没来得及算"
         return (f"{st.which or '首领'}进入这一层时就开始提前算了（{time.time() - st.first:.0f} 秒前开始，换过 {st.changes} 次局面，{took}），"
                 f"拿它找到的好队当起点快速判断：")
@@ -1017,7 +1076,7 @@ class Judge:
     def _pre_answer(self, sit: Situation, quests: list[int], boss: bool, st: _Full, t0: float) -> TeamAnswer | None:
         """提前算的局面就是现在这个：几队接力算完了、或者在这个局面上已经算了 PRE_TRUST 秒，直接用它的方案（不再花首领判断时间）。
         只许一队的照常快速判断——记账是热的（同一个局面），很快就收敛。返回 None = 照常判断。"""
-        if not boss or st.spec[0] != "pre_boss" or st.spec[1] != sit or not (st.done or st.seconds >= PRE_TRUST):
+        if not boss or st.spec[0] != "pre_boss" or not self._same_squad(st.spec[1], sit) or not (st.done or st.seconds >= PRE_TRUST):
             return None
         quest = int(quests[0])
         ev = self._pre_ev(st)
@@ -1098,7 +1157,7 @@ class Judge:
     def _full_step(self, spec: tuple) -> bool:
         """派一步后台判断，顺带把「这道题还剩多少场」挂到模拟闸门上。
 
-        2026-12-07 评审（astra）抓到的 bug：BG_SIMS 的上限只在 stop() 里看 st.sims，而 st.sims 要等 _full_step_raw
+        BG_SIMS 的上限只在 stop() 里看 st.sims，而 st.sims 要等 _full_step_raw
         跑到末尾（judge.py 里 st.sims += ev.sims - before）才更新，所以一步之内上限根本看不见——进这一步时
         才 3990 场，这一步还能再发几百场。现在进这一步前就把剩余额度下发，finally 清掉，步内也不会超。"""
         st = self._full.get(spec)
@@ -1225,7 +1284,7 @@ class Judge:
                     finished = True
             spent = time.time() - t0
             if spent > 0.02 and self.bg_ratio < 0.999:             # 算多久歇多久（默认已经改成 1.0：不歇了）
-                # 评审（neon）第 2 条：Job 速率上限本身已经是内核级均匀限流，再叠「算 1 秒睡 1 秒」等于把后台吞吐腰斩，
+                # 第 2 条：Job 速率上限本身已经是内核级均匀限流，再叠「算 1 秒睡 1 秒」等于把后台吞吐腰斩，
                 # 后台算不完缓存 → 到时前台只能满速硬算，反而更卡。这里只保留一个很短的让出，并且能被停机打断。
                 self._closed.wait(min(3.0, spent * (1.0 / self.bg_ratio - 1.0)))
             steps[spec] = steps.get(spec, 0) + 1
@@ -1335,7 +1394,7 @@ class _Live:
         j = self.judge
         j._ensure_gate()                  # 模拟程序换过进程就重绑闸门
         j._urgent.set()
-        j._gate_mode(True)                # 先放开、再等锁（评审 neon 的优先级继承）：正在飞的那批后台批次立刻满速跑完，
+        j._gate_mode(True)                # 先放开、再等锁：正在飞的那批后台批次立刻满速跑完，
                                           # 才可能马上把 _work 让出来；否则前台干等着被限速到 30% 的后台批次
         t0, said = time.time(), 0.0
         try:
@@ -1356,7 +1415,7 @@ class _Live:
 
     def __exit__(self, kind: Any, exc: Any, tb: Any) -> None:
         self.judge._sim_cap(None)
-        self.judge._urgent.clear()            # 先清信号再放锁（评审 neon）：否则后台醒来看到信号还亮着，白空转一轮
+        self.judge._urgent.clear()            # 先清信号再放锁：否则后台醒来看到信号还亮着，白空转一轮
         try:
             self.judge._gate_mode(False)
         finally:

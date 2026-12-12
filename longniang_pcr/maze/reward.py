@@ -14,6 +14,7 @@ from longniang_pcr.maze.loop import Ctx, Page
 
 BUTTON_WAITS = 6            # 页面刚出来时「选择」按钮还在飞进来：最多等这么多轮
 CARD_WAITS = 4              # 卡片、图标还没到位：最多等这么多轮
+RELIC_WAITS = 6             # 三张遗物卡还在淡入（后两张只剩半透明轮廓）：最多等这么多轮，每轮 0.3 秒
 
 
 def _buttons(ctx: Ctx, seen: Seen, what: str) -> list | None:
@@ -88,6 +89,13 @@ def on_item(ctx: Ctx, seen: Seen) -> None:
             t.choice_tries = 0
         return
     relics = ctx.eyes.relics(seen.img)
+    if not getattr(ctx.eyes, "relic_cards_ready", True) and t.choice_tries < RELIC_WAITS:
+        # 三张卡还没画全（入场动画没走完）：这时读出来的后两张「看不出几星」，「选遗物只选高星」会整体降级、随便挑一件。
+        # 先等它画完再看，读出来的才算数（2026-12-10 真机：勾了高星却连挑两次低星装备）。
+        t.choice_tries += 1
+        ctx.keep_going()
+        ctx.r.pause(0.3)
+        return
     if all(r is None for r in relics) and _not_ready(ctx):
         return
     if any(not isinstance(r, int) for r in relics):          # 有名字没读出来的：读到过什么字、当时的画面都留下，好查

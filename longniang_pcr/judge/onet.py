@@ -432,7 +432,7 @@ def quick_one(ev: Evaluator, quests: Sequence[int], roster: Sequence[int], size:
             stall += 1
         sc0 = ev.score(rows[0][0], list(quests), SEEDS)
         if sc0.seeds >= len(SEEDS) and sc0.win >= 1.0 - 1e-9 and not is_speed():
-            break                                   # 满意即停（2026-12-07 评审 neon 建议）：这队 5 个种子全赢，
+            break                                   # 满意即停：这队 5 个种子全赢，
                                                     # 再搜也换不掉它——小关的目标是「稳赢」，不是分出 98% 和 96%。
                                                     # 竞速口径下这条不成立：全赢只说明「稳」，金币还要看打得多快，
                                                     # 剩下的预算继续找更快的 5 连胜队（2026-12-08 用户定）。

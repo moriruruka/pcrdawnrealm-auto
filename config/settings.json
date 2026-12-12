@@ -51,7 +51,9 @@
     "idle": false,
     "relaunch": true,
     "difficulty": 5,
-    "reroll_min_gain": 200
+    "reroll_min_gain": 200,
+    "hard_restart_areas": "1,2",
+    "hard_restart_max": 4
   },
   "judge": {
     "seconds": {

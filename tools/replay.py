@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 import os
-SRC = Path(os.environ.get("PCR_SRC") or (ROOT.parent.parent / "AGY" / "pcr-dawnrealm" / "src"))  # 被改造的那个开源项目
+SRC = Path(os.environ.get("PCR_SRC") or os.environ.get("PCR_ROOT") or ROOT)  # 引擎所在目录（默认就是本仓库）
 DEFAULT_LAPS = SRC / "logs" / "laps"
 
 

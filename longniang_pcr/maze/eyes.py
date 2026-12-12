@@ -504,7 +504,11 @@ class Eyes:
         out: list[Any] = []
         self.relic_reads = []                    # 每个选项名字那一行读到过哪些字（没认出来的时候写进日志，好查是哪里读歪了）
         self.relic_stars = []                    # 每张卡图标上数出来几颗星（0 = 没数出来）：「选遗物奖励只选高星」认不出编号的那几件靠它
-        for i, (series, stars, dy) in enumerate(CD.relic_cards(self.book, img)):
+        cards = CD.relic_cards(self.book, img)
+        # 三张卡是不是都画全了（系列徽标认得出、星数数得出）。还在淡入的时候后两张只剩半透明轮廓：
+        # 这时候读出来的东西是「看不出几星」，勾了「选遗物只选高星」就会整体降级（2026-12-10 真机）。
+        self.relic_cards_ready = all(ser is not None and int(stars or 0) > 0 for ser, stars, _dy in cards)
+        for i, (series, stars, dy) in enumerate(cards):
             self.relic_stars.append(int(stars or 0))
             cn = CD.SERIES_CN[series] if series else None
             rid, texts = None, []

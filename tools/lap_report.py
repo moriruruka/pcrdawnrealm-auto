@@ -13,13 +13,15 @@ from __future__ import annotations
 import argparse
 import collections
 import csv
+import os
 import json
 import statistics
 import sys
 from pathlib import Path
 
-LAPS_DEFAULT = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm\src\logs\laps")
-CPU_DEFAULT = Path(__file__).resolve().parent.parent / "_probe" / "cpu_lap1.csv"   # 默认取最新的 cpu_lap*.csv（见 pick_cpu）
+ROOT = Path(__file__).resolve().parent.parent
+LAPS_DEFAULT = Path(os.environ.get("PCR_ROOT") or ROOT) / "logs" / "laps"
+CPU_DEFAULT = None                       # 给了 --cpu 才贴 CPU 那张表
 
 # 空隙分类：这些成对事件之间的时间是「等游戏」还是「等我自己」
 PAIR_LABEL = {
@@ -43,9 +45,8 @@ def pct(x: float, total: float) -> str:
 
 
 def latest_cpu() -> Path | None:
-    """不给 --cpu 就用最新那份 _probe/cpu_lap*.csv（以前硬编码 cpu_lap1.csv，报告里贴的是上一局的 CPU）。"""
-    here = Path(__file__).resolve().parent.parent / "_probe"
-    found = sorted(here.glob("cpu_lap*.csv"), key=lambda f: f.stat().st_mtime)
+    """不给 --cpu 就不贴 CPU 那张表；给了就按给的路径读。"""
+    found = sorted(ROOT.glob("cpu_lap*.csv"), key=lambda f: f.stat().st_mtime)
     return found[-1] if found else None
 
 

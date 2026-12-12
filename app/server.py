@@ -15,6 +15,7 @@ import mimetypes
 import os
 import re
 import secrets
+import os
 import socket
 import subprocess
 import sys
@@ -27,32 +28,8 @@ from typing import Any
 
 APP_DIR = Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
-
-
-def _guess_root() -> Path:
-    """找引擎所在的项目根。优先级：环境变量 → 打包后的 exe 目录 → app/ 的上一级 → 当前目录 → 老的开发路径。
-
-    仓库布局里 app/ 就坐在引擎根下面（同级有 tools/gui.py、longniang_pcr/），所以上一级一般就够；
-    打包成 exe 之后 __file__ 在临时目录里，得看 sys.executable 那一层。
-    """
-    env = os.environ.get("LNPCR_ROOT")
-    if env:
-        return Path(env)
-    bases: list[Path] = []
-    if getattr(sys, "frozen", False):
-        bases.append(Path(sys.executable).resolve().parent)
-    bases.append(APP_DIR.parent)
-    bases.append(Path.cwd())
-    for base in bases:
-        if (base / "tools" / "gui.py").is_file() or (base / "longniang_pcr").is_dir():
-            return base
-    legacy = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm")
-    if legacy.is_dir():
-        return legacy
-    return bases[0] if bases else APP_DIR.parent
-
-
-DEFAULT_ROOT = _guess_root()
+# 引擎（longniang_pcr）在哪：默认就是这个仓库根（app 的上一级）；装到别处时用环境变量 PCR_ROOT 指过去
+DEFAULT_ROOT = Path(os.environ.get("PCR_ROOT") or APP_DIR.parent)
 APP_TITLE = "黎明界"
 WINDOW_SIZE = (1120, 760)
 STOP_WAIT_S = 15.0
@@ -82,18 +59,10 @@ def boot(src: Path):
 
 
 def venv_python(root: Path) -> str:
-    """找跑引擎脚本的解释器：便携包里的 runtime/python.exe → 项目根 .venv → 当前解释器。
-
-    便携包（Release 里那个 exe 包）把 Python 放在 runtime/ 下，子进程（maze、扫描、判断）
-    用它跑；源码运行时用项目自己的 .venv；都没有就退回当前解释器。
-    """
-    win = sys.platform == "win32"
+    """项目自带的 venv（项目根 .venv）。找不到就用当前解释器。"""
     for base in (Path(root), Path(root).parent):
         for name in ("python.exe", "python"):
-            p = base / "runtime" / ("Scripts" if win and (base / "runtime" / "Scripts" / name).is_file() else "") / name
-            if p.is_file():
-                return str(p)
-            p = base / ".venv" / ("Scripts" if win else "bin") / name
+            p = base / ".venv" / ("Scripts" if sys.platform == "win32" else "bin") / name
             if p.is_file():
                 return str(p)
     return sys.executable
@@ -409,7 +378,7 @@ class App:
         return {"available": True, **out}
 
     def data_op(self, body: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
-        """op = apply（拉数据，自动备份 + 体检 + 失败回滚）/ derived（让先验、快照失效）。"""
+        """op = apply（拉数据，自动备份 + 校验 + 失败回滚）/ derived（重建数据快照）。"""
         tool = self.data_tool()
         if not tool:
             return False, "找不到 tools/sync_upstream.py", {}

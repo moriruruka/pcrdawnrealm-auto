@@ -11,6 +11,7 @@ r"""按游戏的计分规则把一局的分重算一遍，和游戏结算时报�
 """
 from __future__ import annotations
 
+import os
 import json
 import sys
 from pathlib import Path
@@ -77,7 +78,7 @@ def main(argv: list[str]) -> int:
     root = Path(__file__).resolve().parent.parent
     laps = [Path(a) for a in argv[1:]] or sorted((root / "data" / "laps_archive").glob("*/"))
     if not laps:
-        laps = sorted(p.parent for p in Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm\src\logs\laps").glob("*/events.jsonl"))
+        laps = sorted(p.parent for p in (root / "logs" / "laps").glob("*/events.jsonl"))
     ok = True
     for lap in laps:
         if not (lap / "events.jsonl").is_file():

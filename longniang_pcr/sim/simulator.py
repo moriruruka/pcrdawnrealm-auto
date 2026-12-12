@@ -1,6 +1,6 @@
 """模拟接入：判断模块只通过这里问 PCRCalculator。启动和关闭模拟程序、批量发请求、读结果、缓存、读游戏资料。
 
-谁开的谁关：黎明界自动工具的窗口一打开就在后台开模拟程序（它是「主人」，退出时关掉）；跑迷宫、扫描这些子程序看到它已经开着，
+谁开的谁关：新龙娘pcr 的窗口一打开就在后台开模拟程序（它是「主人」，退出时关掉）；跑迷宫、扫描这些子程序看到它已经开着，
 就直接接上去用（不再另开一个，也不关它）。没有窗口、从命令行直接跑的时候，子程序自己开、自己关。
 开着的那一个写在运行目录的 sim_server.json 里（端口、进程号、模拟程序的身份、这次加载的数据版本）。
 
@@ -53,6 +53,13 @@ DL_MOVING = 150.0                                 # 模拟程序的日志这么�
 MAX_BATCH_WAIT = 100.0                            # 一批最多等这么久（正常一批 0.5~5 秒；首领 96 场也就十几秒）
 STUCK_WAIT = 30.0                                 # 重发时用更短的时限：真卡住的批不用再等一遍长时限
 MAX_FAILS = 6                                     # 一批「认不出是哪一场」的连续超时最多这么多次（够二分到单场）
+# 模拟程序的自愈（2026-12-12）：同一个 PCRCalculatorServer 连着跑一小时后会「变钝」——请求都接着，但算得极慢，
+# 而进程 CPU 几乎不动（实测 192 场算 61 秒、单场 46 秒，杀进程重开立刻恢复 60 场 0.8 秒）。
+# 判据只看「同一批的单场耗时」：是最近好些批中位数的这么多倍，就认定它钝了，下一道题之前换一个新的。
+HEAL_X = 20.0                                     # 单场耗时是平时的 20 倍以上
+HEAL_MIN_PER = 0.20                               # 单场超过 0.2 秒才可能是「钝」（正常一批 0.005~0.02 秒一场）
+HEAL_GAP = 600.0                                  # 两次换新之间至少隔 10 分钟（别把一个会周期性慢的批当病）
+HEAL_KEEP = 20                                    # 记最近多少批「单场耗时」当中位数基线
 
 class BattleStuck(Exception):
     """模拟程序报「这一场打不完」（battle stuck detected）：这一批别等了，把打不完的那一场摘掉再发。"""
@@ -73,7 +80,7 @@ class SimStatus:
     cn_version: str = ""
     program: str = ""
     owner: bool = False                           # 是不是这个进程开的（是的话退出时要关）
-    owner_pid: int = 0                            # 开它的那个进程（黎明界自动工具的窗口或者单独跑的子程序）
+    owner_pid: int = 0                            # 开它的那个进程（新龙娘pcr 的窗口或者单独跑的子程序）
     version: str = ""                             # PCRCalculator 的版本（例 2.11.1；认不出是空的）
     warm: str = ""                                # 热身过的账号数据和游戏数据（一样就不用再热身）
 
@@ -85,7 +92,7 @@ def cn_time_text(version: str) -> str:
 
 
 def default_cache_dir() -> Path:
-    """模拟程序的数据缓存（它自己下载的游戏数据和资源）默认放在黎明界自动工具自己的运行目录里，不和桌面版的混。"""
+    """模拟程序的数据缓存（它自己下载的游戏数据和资源）默认放在新龙娘pcr 自己的运行目录里，不和桌面版的混。"""
     return paths.runtime_dir() / "pcrcalc_data"
 
 
@@ -117,6 +124,12 @@ class Simulator:
         self._net_watch: Any = None                   # 这一批的日志观察器（等超时时用来认「哪一场打不完」）
         self.net: NetWatch | None = None              # 最近一次热身时模拟程序下载资源的进度
         self.warm_failed = 0                          # 最近一次热身里，资源没下下来、没打成的场数
+        # ---- 自愈（见文件头上半段 HEAL_* 的注释）：记每批的单场耗时，钝了就换一个新的模拟程序
+        self._per: list[float] = []                   # 最近好些批「每场算了几秒」（只记正常批，钝的那批不记）
+        self._slow_per = 0.0                          # 最近一次被判「钝」的那批单场耗时
+        self.needs_heal = False                       # 该换一个新的模拟程序了（等一个没人用它的时机）
+        self.heals = 0                                # 这一次运行里换过几个（界面 / 日志用）
+        self._healed_at = 0.0
 
     # ---------------------------------------------------------------- 启动和关闭
     @property
@@ -126,7 +139,7 @@ class Simulator:
     def start(self, tick: Callable[[float], None] | None = None, attach_only: bool = False) -> bool:
         """接上已经开着的模拟程序，没有就自己开一个（attach_only=True 时不自己开）。成功返回 True；
         不成功时 status 写明原因，游戏资料退回最新的快照。
-        别的进程（黎明界自动工具的窗口）开的模拟程序还在准备：等它准备好再接上，不另开、不动它。"""
+        别的进程（新龙娘pcr 的窗口）开的模拟程序还在准备：等它准备好再接上，不另开、不动它。"""
         st = self._read_state()
         if st and int(st.get("owner_pid") or 0) not in (0, os.getpid()) and _pid_alive(int(st["owner_pid"])):
             return self._wait_other(tick)
@@ -187,13 +200,13 @@ class Simulator:
             if d.get("state") == READY:
                 if self._attach():
                     return True
-                return self._off("黎明界自动工具的窗口开着的模拟程序接不上", load_snapshot=True)
+                return self._off("新龙娘pcr 的窗口开着的模拟程序接不上", load_snapshot=True)
             if d.get("state") != PREPARING or not _pid_alive(int(d.get("owner_pid") or 0)):
-                return self._off(str(d.get("reason") or "黎明界自动工具的窗口那边的模拟程序没开成"), load_snapshot=True)
+                return self._off(str(d.get("reason") or "新龙娘pcr 的窗口那边的模拟程序没开成"), load_snapshot=True)
             if tick:
                 tick(time.time() - t0)
             time.sleep(0.5)
-        return self._off("等黎明界自动工具的窗口那边的模拟程序准备好，等了太久", load_snapshot=True)
+        return self._off("等新龙娘pcr 的窗口那边的模拟程序准备好，等了太久", load_snapshot=True)
 
     def _attach(self) -> bool:
         """运行目录里记着一个开着的模拟程序、而且它能回答：接上去用。"""
@@ -375,7 +388,7 @@ class Simulator:
             reqs = [R.build(battles[i], account, gd, hits=boss_hp) for i in part]
             allow = self._cap_take(len(part))             # 这道题的模拟场数用完了：剩下的位置留 None
             if allow <= 0:
-                break                                     # 先拼请求再扣额度：拼请求抛异常时不白扣场数（评审 astra 提的）
+                break                                     # 先拼请求再扣额度：拼请求抛异常时不白扣场数
             if allow < len(part):
                 part = part[:allow]
                 reqs = reqs[:allow]
@@ -400,10 +413,9 @@ class Simulator:
                     continue
                 fails += 1
                 if fails > MAX_FAILS:
-                    raise                                # 熔断要判在「单场跳过」之前：不然每一场都能把计数清零（评审 neon）
+                    raise                                # 熔断要判在「单场跳过」之前：不然每一场都能把计数清零
                 if len(part) <= 1:
-                    # 单场超时、日志里又没有证据说明是它打不完：不能写进缓存当成「永久坏场」（评审 astra：
-                    # 服务排队、上一个请求还占着模拟程序、回包丢了，都会让健康的一场走到这里）。
+                    # 单场超时、日志里又没有证据说明是它打不完：不能写进缓存当成「永久坏场」。
                     # 这一场留空（judge 当「没算过」），下次还会再试；本轮接着算剩下的。fails 不清零（不清就不算进展）
                     gone = set(part)
                     todo = [i for i in todo if i not in gone]
@@ -424,7 +436,9 @@ class Simulator:
             if watch is None:
                 with self._lock:
                     self._dl["fail_at"] = 0.0               # 这一批算完回来了：模拟程序好好的，以前没下成的不再算着
-            self.busy_seconds += time.time() - t0
+            spent = time.time() - t0
+            self.busy_seconds += spent
+            self._note_batch(spent, len(part))            # 自愈：这一批算得快不快（钝了就下一道题前换新的）
             self._tl.sent += len(part)
             start += len(part)
             fails, chunk = 0, base
@@ -444,7 +458,7 @@ class Simulator:
 
     def _stuck_only(self) -> Callable[[float], None]:
         """只看「battle stuck」的观察器：外部给了自己的 watch（热身）时也要保留这一条，
-        不然那一批会干等满时限（评审 astra：传外部 watch 就把内部 stuck 检测整个换掉了）。"""
+        不然那一批会干等满时限。"""
         net = NetWatch(self.server_log())
         self._net_watch = net
 
@@ -462,7 +476,7 @@ class Simulator:
 
         def both(waited: float) -> None:
             # 两条都要跑：outer 抛了也先看 stuck（不然「哪一场打不完」的证据漏掉），
-            # inner 抛了也不能把 outer 的中止/熔断信号吞掉（评审 astra / neon 各说一半，这里两条都办）
+            # inner 抛了也不能把 outer 的中止/熔断信号吞掉
             err: BaseException | None = None
             try:
                 outer(waited)
@@ -520,6 +534,64 @@ class Simulator:
     def sent_last(self) -> int:
         """这个线程上一次 run() 真发给模拟程序算了几场（缓存里查到的不算）。"""
         return int(getattr(self._tl, "sent", 0) or 0)
+
+    # ---------------------------------------------------------------- 自愈（模拟程序变钝就换一个）
+    @staticmethod
+    def _median(xs: list[float]) -> float:
+        s = sorted(xs)
+        n = len(s)
+        return 0.0 if not n else (s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2.0)
+
+    def slow_ratio(self) -> float:
+        """最近一次被判「钝」的那批，单场耗时是平时（最近好些批的中位数）的几倍。"""
+        with self._lock:
+            base = self._median(self._per)
+            return round(self._slow_per / base, 1) if base > 0 and self._slow_per > 0 else 0.0
+
+    def _note_batch(self, seconds: float, n: int) -> None:
+        """记一批算完了：单场耗时是平时几十倍就算「钝了」，标一个 needs_heal（真正换新在没人用的时候做）。
+        只看相对值，所以同一批里有长有短、首领战比普通战慢，都不影响。"""
+        if n <= 0 or seconds <= 0:
+            return
+        per = seconds / n
+        with self._lock:
+            base = self._median(self._per)
+            if base > 0 and per > max(HEAL_MIN_PER, base * HEAL_X) and time.time() - self._healed_at >= HEAL_GAP:
+                self._slow_per = per
+                self.needs_heal = True
+                self._say(f"（这一批 {n} 场算了 {seconds:.1f} 秒：单场 {per:.3f} 秒，是平时 {base:.3f} 秒的 {per / base:.0f} 倍"
+                          "——模拟程序钝了，下一道题之前换一个新的）")
+                return
+            self._per.append(per)
+            if len(self._per) > HEAL_KEEP:
+                self._per.pop(0)
+
+    def restart(self, why: str = "") -> bool:
+        """换一个新的模拟程序：现在这个（谁的都算）关掉，重新开一个。返回 True = 换成了。
+        换完要重新热身（调用方负责，见 judge.Judge.heal_sim）。"""
+        pid = int(getattr(self.status, "pid", 0) or 0)
+        self.stop()
+        if pid > 0 and _pid_alive(pid):
+            try:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10,
+                               creationflags=0x08000000)
+            except Exception:                             # noqa: BLE001 —— 关不掉也照样开新的（会换端口）
+                pass
+        try:
+            self.state_file.unlink(missing_ok=True)       # 不删的话 start() 会又接回那个钝的
+        except OSError:
+            pass
+        time.sleep(1.0)                                   # 让端口松手
+        ok = self.start()
+        with self._lock:
+            self.heals += 1
+            self._healed_at = time.time()
+            self._per.clear()
+            self._slow_per = 0.0
+            self.needs_heal = False
+        if ok:
+            self._say(f"换了一个新的模拟程序（{why or '变钝了'}，端口 {self.status.port}）")
+        return ok
 
     # ---------------------------------------------------------------- 预算闸门
     def cap(self, battles: int | None) -> None:

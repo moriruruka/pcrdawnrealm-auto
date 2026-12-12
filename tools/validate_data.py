@@ -3,7 +3,7 @@
 r"""数据体检：检查这个 fork 自己的数据文件还站不站得住。
 
 用法：
-    python tools\validate_data.py                       # 查默认的项目（D:\ProgramFiles\AGY\pcr-dawnrealm\src）
+    python tools\validate_data.py                       # 查默认的项目（本仓库根目录）
     python tools\validate_data.py --src <项目 src 目录> [--json]
 
 查什么：
@@ -18,12 +18,13 @@ r"""数据体检：检查这个 fork 自己的数据文件还站不站得住。
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_SRC = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm\src")
+DEFAULT_SRC = Path(os.environ.get("PCR_ROOT") or Path(__file__).resolve().parent.parent)
 
 # 数量下限（国服 2026-11-30 那版的实测值再放宽一点，降到这个数以下基本就是文件被截断/换错）
 MIN_QUEST = 250

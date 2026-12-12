@@ -47,7 +47,9 @@ class RunOptions:
     queue: list = _opt([[guilds.SCORE, 1]], "公会排队", "queue",
                        note="每行一组「公会:局数」，依次打完；「刷分」= 自己挑公会")
     # 通行证是「报酬票」不是「出发票」（2026-12-08 实机确认：0 张也能出发、能打完五个区域，只是结算没奖励）
-    spend: bool = _opt(False, "打掉最终首领并结算", "bool", remember=False,
+    # remember=True（2026-12-10 修）：以前是 remember=False，to_dict(remembered_only=True) 会把它丢掉，
+    # 于是每次重开界面这一项都回落到默认的「不勾」——用户实测踩到过。
+    spend: bool = _opt(False, "打掉最终首领并结算", "bool", remember=True,
                        note="不勾：到首领前停下交给你；勾了：打完自动结算（没票就没奖励）")
     # 默认线 48,000：实测成型局 48,600（角色 47、遗物 22、普通 6、极难 6），没到线的局打掉最终首领等于白花一张票
     settle: int = _opt(48000, "到多少分才结算", "int", lo=0, hi=99999,
@@ -79,6 +81,19 @@ class RunOptions:
     shop2: bool = _opt(False, "第二层必避店打极难", "bool", note="没有既避开商店又经过极难的路就重开", group=REROLL)
     boss3: bool = _opt(False, "第三层首领限一队过", "bool", note="只用一队，打满次数不过就重开", group=REROLL)
     ex4: bool = _opt(False, "第四层必走双极难", "bool", note="两个极难走不全就重开", group=REROLL)
+    # 2026-12-10 加：「这局分数上界都到不了分数线就别硬跑」。默认 observe：只算、只记日志，一个动作都不改。
+    # 依据见 docs/DECISIONS.md §9：51,000 线目前过线率 ~42%，废局要跑到最终首领前才知道，白花 26 分钟；
+    # 早撤能把 51,000 线的产出从 4.9 万分/小时拉回 8.3 万分/小时（n=12、sd 927，方向性结论）。
+    # 先只记数据（observe），等 ceiling 事件里的估分/上界与真分数对上了再决定开不开。
+    # 判据从「上界 < 分数线」（等价 p<2.5%，太钝）改成「达标概率 < abort_p」，
+    # 投影先扣掉按层的系统偏差（score.RESID），再用 t 预测分布算概率（score.p_clear）；
+    # 门槛 abort_p = 10%：p* = 剩余时间 / 重开一次要多久 ≈ 6 分钟 / 60 分钟。
+    abort_early: str = _opt("observe", "分数上界不够就提前撤", "choice", choices=("off", "observe", "on"), group=REROLL,
+                            note="off = 不算；observe = 只在日志里算给你看，照常跑到底；on = 每进一层算一次，按下面「判据」觉得没指望就撤退重开（默认只在第 5 层入口撤）")
+    # 2026-12-11 用户要「两种判决都留下，交给用户选」：prob = 到线把握低于 abort_p 就撤（有分辨力，默认）；
+    # ub = 连悲观上界都不到分数线才撤（只在铁定废的局触发，几乎不误伤，但救不了「估分 50,000、线 51,000」这种）。
+    abort_rule: str = _opt("prob", "提前撤退的判据", "choice", choices=("prob", "ub"), group=REROLL,
+                           note="prob = 按「这局到线的把握」算：站上入口时剩余时间省下来、和重开一局平均要多久大致相等（约 10%）就撤，多数废局能提前放掉；ub = 更保守：连乐观上界（估分 + 2.18σ）都不到分数线才撤，很少误撤，但差一点的局救不回来")
     pause: int = _opt(0, "测试用：回到地图就停（1 = 这次打完一场以后；2 = 一到地图就停；3 = 同 1，另外每场开打前等你回答 y）", "int",
                       remember=False, lo=0, hi=3,
                       group="dev", note="只在测试版起作用（有 tools\\dev 文件夹）；界面不画这一项，测试时从接口传")
@@ -94,7 +109,7 @@ class RunOptions:
         return any(getattr(self, k) for k in REROLL_KEYS)
 
     def reroll_fields(self) -> list[Any]:
-        """四个重开选项的字段（界面和开工前的说明照它列）。"""
+        """四个重开选项的字段（界面和开工前的说明照它列）。只认勾选类，abort_early 那种三档选择不算重开选项。"""
         return [f for f in fields(self) if f.name in REROLL_KEYS]
 
     def laps(self) -> int:
@@ -207,5 +222,7 @@ def _clean(f: Any, value: Any, default: Any) -> Any:
     return value
 
 
-REROLL_KEYS = tuple(f.name for f in fields(RunOptions) if f.metadata["group"] == REROLL)
+# 只认勾选类（bool）：abort_early 这类「三档选择」也在这一组里显示，但它不是「重开选项」，
+# 不能把 any_reroll() 打开（那会把最多重开次数从 max_restarts 换成 max_restarts_reroll）。
+REROLL_KEYS = tuple(f.name for f in fields(RunOptions) if f.metadata["group"] == REROLL and f.metadata["kind"] == "bool")
 THINK_KINDS = ("开局", "普通战斗", "极难战斗", "选遗物", "选人", "印记", "事件")     # 「判断时间」管的这几类（首领战另算）
