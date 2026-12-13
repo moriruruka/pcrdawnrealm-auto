@@ -21,7 +21,7 @@ API_ALLOWED = {
     "/api/ping", "/api/menu", "/api/state", "/api/stats", "/api/update_info",
     "/api/run", "/api/stop", "/api/input", "/api/prefs", "/api/accounts",
     "/api/first_skip", "/api/sim", "/api/restart", "/api/quit", "/api/bye",
-    "/api/data",
+    "/api/data", "/api/stats/export", "/api/stats/import", "/api/stats/reset",
 }
 EXTERNAL = (
     re.compile(r"""https?://(?!127\.0\.0\.1|localhost)""", re.I),
@@ -37,7 +37,7 @@ def anchors_from_contract(path: Path) -> list[str]:
 
 
 def api_used(js: str) -> set[str]:
-    found = re.findall(r"""/api/[a-z_]+""", js)
+    found = re.findall(r"""/api/[a-z_]+(?:/[a-z_]+)*""", js)
     return {f.rstrip("/") for f in found}
 
 

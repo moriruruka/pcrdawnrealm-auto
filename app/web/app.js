@@ -1865,6 +1865,54 @@
     }
   }
 
+  // 战绩记录：导出 / 导入 / 重置（战绩 = 公会成绩 data\learned\guilds.json + 运行历史 logs\runs\*.json）
+  function statsExport() {
+    const a = document.createElement("a");
+    a.href = withToken("/api/stats/export");
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast("正在导出战绩记录…");
+  }
+
+  async function statsImportFile(file) {
+    if (!file) return;
+    let pack = null;
+    try {
+      pack = JSON.parse(await file.text());
+    } catch (err) {
+      toast("这个文件读不出来（要选导出的那个 .json）", "error");
+      return;
+    }
+    const sure = await openModal(
+      "把这一份战绩记录合并进来？同一局不会重复计入：本机已有的保留，缺的补上。想清空后再导入，先点「重置战绩」。"
+    );
+    if (!sure) return;
+    try {
+      const res = await api("/api/stats/import", { body: { data: pack, mode: "merge" } });
+      toast(res.msg || "已导入战绩记录", "ok");
+      if (res.stats) renderStats(res.stats);
+    } catch (err) {
+      toast(err.message || "导入失败", "error");
+    }
+  }
+
+  async function statsReset() {
+    const sure = await openModal(
+      "重置战绩记录？会清空「公会成绩」和「运行历史」，截图、账号、选项都不动；清空前自动备份到 logs\\stat-backups。"
+    );
+    if (!sure) return;
+    try {
+      const res = await api("/api/stats/reset", { body: { what: ["guilds", "runs"] } });
+      toast(res.msg || "已重置战绩记录", "ok");
+      if (res.stats) renderStats(res.stats);
+    } catch (err) {
+      toast(err.message || "重置失败", "error");
+    }
+  }
+
+
   // --------------------------------------------------------------------------
   // 11) 第二部分初始化入口（由第一部分 init() 调用）
   // --------------------------------------------------------------------------
@@ -1875,6 +1923,26 @@
     if (btnStatsRefresh) {
       btnStatsRefresh.addEventListener("click", () => {
         loadStats();
+      });
+    }
+
+    // 战绩记录：导出下载 / 选文件导入 / 确认后重置
+    const btnStatsExport = $("#btn-stats-export");
+    if (btnStatsExport) btnStatsExport.addEventListener("click", statsExport);
+
+    const btnStatsReset = $("#btn-stats-reset");
+    if (btnStatsReset) btnStatsReset.addEventListener("click", statsReset);
+
+    const btnStatsImport = $("#btn-stats-import");
+    const statsFile = $("#stats-import-file");
+    if (btnStatsImport && statsFile) {
+      btnStatsImport.addEventListener("click", () => {
+        statsFile.value = "";
+        statsFile.click();
+      });
+      statsFile.addEventListener("change", () => {
+        const picked = statsFile.files && statsFile.files[0];
+        if (picked) statsImportFile(picked);
       });
     }
 

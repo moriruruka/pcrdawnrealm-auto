@@ -266,7 +266,13 @@
               <h1>战绩记录</h1>
               <p class="muted">各公会历史最佳成绩与近期运行明细</p>
             </div>
-            <button id="btn-stats-refresh" class="btn btn-ghost btn-sm" type="button">刷新数据</button>
+            <div class="head-actions">
+              <button id="btn-stats-refresh" class="btn btn-ghost btn-sm" type="button">刷新数据</button>
+              <button id="btn-stats-export" class="btn btn-ghost btn-sm" type="button">导出战绩</button>
+              <button id="btn-stats-import" class="btn btn-ghost btn-sm" type="button">导入战绩</button>
+              <button id="btn-stats-reset" class="btn btn-ghost btn-sm" type="button">重置战绩</button>
+              <input id="stats-import-file" type="file" accept=".json,application/json" hidden>
+            </div>
           </header>
 
           <div class="card">
@@ -380,4 +386,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-

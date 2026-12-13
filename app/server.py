@@ -15,7 +15,7 @@ import mimetypes
 import os
 import re
 import secrets
-import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,12 +28,16 @@ from typing import Any
 
 APP_DIR = Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
-# 引擎（longniang_pcr）在哪：默认就是这个仓库根（app 的上一级）；装到别处时用环境变量 PCR_ROOT 指过去
-DEFAULT_ROOT = Path(os.environ.get("PCR_ROOT") or APP_DIR.parent)
+DEFAULT_ROOT = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm")
 APP_TITLE = "黎明界"
 WINDOW_SIZE = (1120, 760)
 STOP_WAIT_S = 15.0
 SILENT_S = 180.0
+
+STATS_KIND = "dawnrealm-stats"      # 战绩记录导出文件的身份标记（导入时按它认）
+STATS_FORMAT = 1                    # 导出格式版本（改动格式时 +1，导入认得老版本）
+GUILD_KEEP = 60                     # 每个公会留最近这么多局（与引擎 GuildBook.KEEP 一致）
+STAT_NAME = re.compile(r"^\d{8}-\d{6}_")     # logs/runs、logs/laps 下面记录文件名的开头
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -240,6 +244,189 @@ class App:
             runs.append({"at": _s(r.get("when")), "name": _s(r.get("title")), "head": _s(r.get("head")),
                          "text": text[:600], "minutes": mins, "ok": ("打完了" in text) if text else None, "score": score})
         return {"guilds": guilds, "runs": runs}
+
+    # ---------------- 战绩记录：导出 / 导入 / 重置 ----------------
+    def _stat_files(self) -> tuple[Path, Path]:
+        """战绩记录落在哪：data/learned/guilds.json（公会成绩原始记录）+ logs/runs/*.json（运行历史）。"""
+        base = Path(self.src)
+        return base / "data" / "learned" / "guilds.json", base / "logs" / "runs"
+
+    def _guild_book(self) -> dict[str, list[dict[str, Any]]]:
+        """guilds.json 的原始内容：{公会: [{t, score, minutes, result}, …]}。读不了就当空的。"""
+        path, _ = self._stat_files()
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        runs = d.get("runs") if isinstance(d, dict) else None
+        if not isinstance(runs, dict):
+            return {}
+        return {str(g): [r for r in rs if isinstance(r, dict)] for g, rs in runs.items() if isinstance(rs, list)}
+
+    def stats_export(self) -> tuple[bytes, str]:
+        """把战绩记录打成一个 JSON 文件交给浏览器下载（公会成绩的原始记录 + 运行历史）。"""
+        _, runs_dir = self._stat_files()
+        runs: list[dict[str, Any]] = []
+        if runs_dir.is_dir():
+            for f in sorted(runs_dir.glob("*.json")):
+                if not STAT_NAME.match(f.name):
+                    continue
+                try:
+                    rec = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(rec, dict):
+                    runs.append(rec)
+        payload = {"app": APP_TITLE, "kind": STATS_KIND, "format": STATS_FORMAT,
+                   "exported": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                   "guilds": {"runs": self._guild_book()}, "runs": runs}
+        name = "dawnrealm-stats-" + time.strftime("%Y%m%d-%H%M%S") + ".json"
+        return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8"), name
+
+    def _stat_backup(self, tag: str) -> str:
+        """动战绩记录之前先整份复制到 logs/stat-backups/<时间>-<tag>/。返回人看的相对路径（备份没成返回空串）。"""
+        path, runs_dir = self._stat_files()
+        base = Path(self.src) / "logs" / "stat-backups" / f"{time.strftime('%Y%m%d-%H%M%S')}-{tag}"
+        folder, n = base, 2
+        while folder.exists():                       # 同一秒里备份两次：不覆盖前一份
+            folder, n = base.with_name(f"{base.name}-{n}"), n + 1
+        try:
+            if path.is_file():
+                folder.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, folder / path.name)
+            if runs_dir.is_dir():
+                for f in runs_dir.glob("*.json"):
+                    if not STAT_NAME.match(f.name):
+                        continue
+                    (folder / "runs").mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, folder / "runs" / f.name)
+        except OSError:
+            return ""
+        return f"logs/stat-backups/{folder.name}" if folder.is_dir() else ""
+
+    def _stats_busy(self) -> str:
+        """正在跑一局时不许改战绩记录：那一局结束时会把手里那份旧成绩整份写回去。"""
+        try:
+            running = bool(self.launcher.state(0).get("running"))
+        except Exception:  # noqa: BLE001
+            running = False
+        return "正在跑一局：等它停下再改战绩记录（不然这一局结束时会把旧成绩写回去）" if running else ""
+
+    def stats_reset(self, body: dict[str, Any]) -> tuple[bool, str]:
+        """清空战绩记录（默认「公会成绩」+「运行历史」）。清之前整份备份，截图/账号/选项都不动。"""
+        busy = self._stats_busy()
+        if busy:
+            return False, busy
+        what = body.get("what")
+        parts = [str(x) for x in what] if isinstance(what, list) and what else ["guilds", "runs"]
+        parts = [p for p in parts if p in ("guilds", "runs")]
+        if not parts:
+            return False, "没说要清哪一部分（guilds / runs）"
+        path, runs_dir = self._stat_files()
+        backup = self._stat_backup("reset")
+        done: list[str] = []
+        if "guilds" in parts:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({"runs": {}}, ensure_ascii=False, indent=1), encoding="utf-8")
+            except OSError as e:
+                return False, f"公会成绩没清掉：{e}"
+            done.append("公会成绩")
+        if "runs" in parts:
+            gone = 0
+            if runs_dir.is_dir():
+                for f in runs_dir.glob("*.json"):
+                    if not STAT_NAME.match(f.name):
+                        continue
+                    try:
+                        f.unlink()
+                        gone += 1
+                    except OSError:
+                        pass
+            done.append(f"运行历史 {gone} 条")
+        tail = f"（原记录备份在 {backup}）" if backup else ""
+        return True, "已重置：" + "、".join(done) + tail
+
+    @staticmethod
+    def _run_name(rec: dict[str, Any]) -> str | None:
+        """运行历史存成 logs/runs/<开始时间>_<功能>.json（与引擎 runlog.save_run 一致）。"""
+        try:
+            started = float(rec.get("started"))
+        except (TypeError, ValueError):
+            return None
+        key = re.sub(r"[^0-9A-Za-z_]", "", str(rec.get("key") or "run")) or "run"
+        return f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(started))}_{key}.json"
+
+    def stats_import(self, body: dict[str, Any]) -> tuple[bool, str]:
+        """导入一份导出的战绩记录。mode=merge（默认，同一局不重复计入）或 replace（整份覆盖）。"""
+        busy = self._stats_busy()
+        if busy:
+            return False, busy
+        data = body.get("data")
+        if not isinstance(data, dict):
+            return False, "这个文件里没有战绩记录（要选导出的那个 .json）"
+        if str(data.get("kind") or "") != STATS_KIND:
+            return False, "这不是「战绩记录」的导出文件"
+        try:
+            fmt = int(data.get("format") or 0)
+        except (TypeError, ValueError):
+            fmt = 0
+        if fmt > STATS_FORMAT:
+            return False, f"这份文件是更新版程序导出的（格式 {fmt}），当前程序只认到 {STATS_FORMAT}"
+        g = data.get("guilds")
+        guilds_in = g.get("runs") if isinstance(g, dict) else None
+        if not isinstance(guilds_in, dict):
+            guilds_in = {}
+        runs_in = [r for r in (data.get("runs") or []) if isinstance(r, dict)]
+        if not guilds_in and not runs_in:
+            return False, "文件里既没有公会成绩，也没有运行历史"
+        mode = "replace" if str(body.get("mode") or "") == "replace" else "merge"
+        path, runs_dir = self._stat_files()
+        backup = self._stat_backup("import")
+        book = {} if mode == "replace" else self._guild_book()
+        guilds_n = 0
+        for guild, rows in guilds_in.items():
+            rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+            if not rows:
+                continue
+            name = str(guild)
+            if mode == "replace":
+                book[name] = rows[-GUILD_KEEP:]
+                guilds_n += 1
+                continue
+            have = book.setdefault(name, [])
+            seen = {(str(r.get("t")), r.get("score"), str(r.get("result") or "")) for r in have}
+            fresh = [r for r in rows if (str(r.get("t")), r.get("score"), str(r.get("result") or "")) not in seen]
+            if fresh:
+                have.extend(fresh)
+                have.sort(key=lambda r: str(r.get("t") or ""))
+                del have[:-GUILD_KEEP]
+                guilds_n += 1
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"runs": book}, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError as e:
+            return False, f"公会成绩没写进去：{e}"
+        runs_n = 0
+        try:
+            runs_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            runs_dir = None
+        for rec in runs_in if runs_dir is not None else []:
+            fname = self._run_name(rec)
+            if not fname:
+                continue
+            f = runs_dir / fname
+            if f.exists() and mode != "replace":
+                continue
+            try:
+                f.write_text(json.dumps(rec, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+                runs_n += 1
+            except OSError:
+                pass
+        tail = f"（原记录备份在 {backup}）" if backup else ""
+        verb = "覆盖并导入" if mode == "replace" else "已导入"
+        return True, f"{verb}：公会 {guilds_n} 家、运行历史 {runs_n} 条{tail}"
 
     def run(self, body: dict[str, Any]) -> tuple[bool, str]:
         from longniang_pcr.maze.options import RunOptions  # noqa: PLC0415  （项目里的唯一来源）
@@ -468,6 +655,10 @@ class App:
                             return self._json(app.state(int((q.get("since") or ["0"])[0] or 0)))
                         if path == "/api/stats":
                             return self._json(app.stats())
+                        if path == "/api/stats/export":
+                            body_b, fname = app.stats_export()
+                            return self._send(200, body_b, "application/json; charset=utf-8",
+                                              {"Content-Disposition": f'attachment; filename="{fname}"'})
                         if path == "/api/update_info":
                             return self._json(app.update_info)
                         if path == "/api/data":
@@ -520,6 +711,12 @@ class App:
                     if path == "/api/prefs":
                         ok, msg = app.prefs(body)
                         return self._json({"ok": ok, "msg": msg})
+                    if path == "/api/stats/reset":
+                        ok, msg = app.stats_reset(body)
+                        return self._json({"ok": ok, "msg": msg, "stats": app.stats()})
+                    if path == "/api/stats/import":
+                        ok, msg = app.stats_import(body)
+                        return self._json({"ok": ok, "msg": msg, "stats": app.stats()})
                     if path == "/api/accounts":
                         ok, msg = app.accounts(body)
                         return self._json({"ok": ok, "msg": msg, "accounts": app.menu()["accounts"]})

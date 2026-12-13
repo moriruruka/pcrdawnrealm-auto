@@ -4,7 +4,7 @@
 
 公主连结国服「黎明界迷宫」的本地自动化工具：读屏幕、发触摸、调用本地战斗模拟程序计算队伍与三选一，不碰游戏客户端、内存、封包或服务器接口。
 
-当前版本 **1.10.2**，变化见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **1.10.3**，变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 能做什么
 
@@ -15,6 +15,7 @@
 - **重开选项**：第一层必踩双印记、第二层必避店打极难、第三层首领限一队、第四层必走双极难；地图上确实排不出来就直接重开。
 - **提前撤退**：每进一层估一次「这局到线的把握」，低于门槛就撤退重开，省掉白跑的二十多分钟；可关、可只在日志里观察。
 - **模拟程序自愈**：判断明显变慢时自动换一个新的模拟程序进程，继续跑。
+- **战绩记录可带走**：公会成绩与运行历史能一键导出成 JSON、导入回来（按局去重，不会重复计入）或清空；改动前自动整份备份到 `logs/stat-backups`。
 
 ## 支持环境
 
@@ -48,7 +49,7 @@ python -m venv .venv
 
 ## 运行
 
-**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.2-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
+**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.3-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
 
 **从源码跑**：装好依赖后双击仓库根目录的 `启动界面.cmd`，或者手动执行下面这条（图形界面，推荐）：
 
