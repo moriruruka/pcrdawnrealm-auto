@@ -439,10 +439,10 @@ def ue2_level(norm: np.ndarray, items: list[Item]) -> int | None:
 def knight_page(items: list[Item]) -> str | None:
     """「公主骑士强化」现在开的是哪个页签：level / tree / master / role / detail（强化详情对话框）。不是这个页面返回 None。"""
     text = " ".join(t for t, _b, _s in items)
+    if "的强化详情" in text:          # 先认对话框：它开在「大师技能」页上，把页标题挡住了，整页读字读不到「公主骑士强化」（2026-12-15 真机）
+        return "detail"
     if "公主骑士强化" not in text and "公主骑士" not in text:
         return None
-    if "的强化详情" in text:
-        return "detail"
     if "精通扭蛋" in text or "批量强化" in text or re.search(r"Lv\d", text):      # 「职能精通」四个字每一页的页签上都有，不能拿它认
         return "role"
     if re.search(r"\d+/1000", text) or "属性攻击力" in text:
@@ -587,3 +587,32 @@ def tree_labels(items: list[Item]) -> list[tuple[int, int, int, int]]:
 def find_text(items: list[Item], text: str, x0: int = 0, y0: int = 0, x1: int = 1280, y1: int = 720) -> Item | None:
     """一字不差写着 text、左上角落在这个范围里的那一条（点页签、点「强化详情」都靠它：读到了字才点，不按死坐标点）。"""
     return next((it for it in items if it[0] == text and x0 <= it[1][0] <= x1 and y0 <= it[1][1] <= y1), None)
+
+
+SMALL_TEXT_SCALE = 4
+SMALL_TEXT_THRESHOLDS = (180, 160, 200)         # 灰度二值化的阈值：真机上深蓝底白字的「任务」180 读得出来，120/150 读不出来
+
+
+def read_small_text(norm: np.ndarray | None, text: str, x0: int, y0: int, x1: int, y1: int) -> Item | None:
+    """整页读字读不出来的角落小字（例：公主骑士强化右上角的「任务」，白字深蓝底）：抠出那一块，灰度二值化、放大 4 倍再读一次。
+    只在整页找不到时用（多读一次 0.3～0.5 秒）。找到返回原图 1280×720 坐标的 (字, (x, y, 宽, 高), 把握)，找不到返回 None。"""
+    from longniang_pcr.ops import ocr
+    import cv2
+
+    if norm is None or getattr(norm, "ndim", 0) != 3:
+        return None
+    h, w = norm.shape[:2]
+    x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(w, int(x1)), min(h, int(y1))
+    crop = norm[y0:y1, x0:x1]
+    if crop.size == 0:
+        return None
+    gray = cv2.cvtColor(np.ascontiguousarray(crop), cv2.COLOR_BGR2GRAY)
+    for th in SMALL_TEXT_THRESHOLDS:
+        _, bw = cv2.threshold(gray, th, 255, cv2.THRESH_BINARY)
+        big = cv2.resize(bw, None, fx=SMALL_TEXT_SCALE, fy=SMALL_TEXT_SCALE, interpolation=cv2.INTER_NEAREST)
+        bgr = cv2.cvtColor(255 - big, cv2.COLOR_GRAY2BGR)      # 白底黑字
+        for t, (x, y, bw_, bh_), s in ocr.read_items(bgr):
+            if t.replace(" ", "").strip() == text and float(s) >= MIN_SCORE:
+                return (t, (int(x0 + x / SMALL_TEXT_SCALE), int(y0 + y / SMALL_TEXT_SCALE),
+                            int(bw_ / SMALL_TEXT_SCALE), int(bh_ / SMALL_TEXT_SCALE)), float(s))
+    return None

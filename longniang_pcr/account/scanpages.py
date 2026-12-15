@@ -352,18 +352,42 @@ class Pages:
         """公主骑士强化右上角的「任务」→「强化任务」：读「大师技能」那一条的「情况 a/b」（a = 现在点了几个大师技能节点），
         再点左上角返回。只点「任务」和返回箭头；「挑战」「全部收取」一概不碰。"""
         it = R.find_text(cur[2], "任务", x0=980, y1=90)
+        if it is None:                                    # 白字深蓝底的小字整页读字读不出来（2026-12-15 真机）：抠右上角那一块放大重新认
+            it = R.read_small_text(cur[1], "任务", 980, 0, 1280, 90)
         if it is None:
             self.log.say("  右上角没读到「任务」，大师技能点了几个这一次按「强化详情」对账。")
             return None, cur
-        self.tap_text(it, "右上角的「任务」（看大师技能点了几个）")
         got = None
-        for _ in range(LOOKS + 1):
+        for attempt in range(2):                          # 点「任务」后游戏先出「正在进行数据连接」加载画面（真机 2～4 秒，偶尔更久）；第二次防第一下没点上
+            self.tap_text(it, "右上角的「任务」（看大师技能点了几个）")
+            seen = False
+            for _ in range(self.MISSION_LOAD_LOOKS):
+                self.sleep(0.8)
+                cur = self.look()
+                if R.missions_page(cur[2]):
+                    seen = True
+                    got = R.knight_missions(cur[2])
+                    break
+            if seen:
+                break
+            loading = any("加载" in t or "数据连接" in t for t, _b, _s in cur[2])
+            if loading or R.knight_page(cur[2]) is None or attempt == 1:
+                break                                     # 还在加载 / 已经不在公主骑士强化页：不再点
+        for _ in range(self.MISSION_SWIPES):              # 大师技能那一条可能在列表下面：往下翻着找（有上限，翻到底就停）
+            if got is not None or not R.missions_page(cur[2]):
+                break
+            before = cur[1]
+            a, b = self.MISSION_SCROLL
+            self.swipe(a, b, "强化任务列表往下翻（找「大师技能」）", steady=True)
             self.sleep(0.8)
             cur = self.look()
-            if R.missions_page(cur[2]):
-                got = R.knight_missions(cur[2])
-                if got is not None:
-                    break
+            if not R.missions_page(cur[2]):
+                break
+            got = R.knight_missions(cur[2])
+            pa = cv2.cvtColor(before[80:560, 420:1260], cv2.COLOR_BGR2GRAY).astype(np.int16)
+            pb = cv2.cvtColor(cur[1][80:560, 420:1260], cv2.COLOR_BGR2GRAY).astype(np.int16)
+            if got is None and float(np.abs(pa - pb).mean()) < 2.0:      # 拖了没动 = 到头了
+                break
         for _ in range(LOOKS):
             if not R.missions_page(cur[2]):
                 break
@@ -562,6 +586,9 @@ class Pages:
     # ---- 黎明界的阿尔法强化 ----
     ALPHA_DRAG = ((900, 430), (540, 430))       # 往左拖一下（看右边）；在两行节点中间拖，不碰节点
     BACK_BOX = (18, 18, 44, 40)                 # 左上角的返回箭头
+    MISSION_SCROLL = ((860, 450), (860, 250))   # 强化任务列表往上拖（看下面）：列表在右边那块，别碰左边的看板娘
+    MISSION_SWIPES = 6                          # 找「大师技能」最多往下翻这么多下
+    MISSION_LOAD_LOOKS = 18                     # 点了「任务」后最多等这么多眼（每眼约 1 秒）让「正在进行数据连接」加载完
 
     def _alpha_page(self, items: list[R.Item]) -> bool:
         return any(t == "阿尔法强化" and b[0] < 300 and b[1] < 80 for t, b, _s in items) and not any(t == "出发" for t, _b, _s in items)
