@@ -927,8 +927,8 @@ def main(argv: list[str] | None = None) -> int:
     why = app.watch()
     _say(f"  退出（{why}）")
     app.close()
+    close_ui_window(app.G)
     if why == "restart":
-        close_ui_window(app.G)
         cmd = relaunch_command(app, a)
         try:
             subprocess.Popen(cmd, cwd=str(APP_DIR.parent), close_fds=True, creationflags=RELAUNCH_FLAGS)  # noqa: S603
