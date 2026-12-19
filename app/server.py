@@ -22,17 +22,33 @@ import sys
 import threading
 import time
 import urllib.parse
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 APP_DIR = Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
-DEFAULT_ROOT = Path(r"D:\ProgramFiles\AGY\pcr-dawnrealm")
+def _default_root() -> Path:
+    """默认项目根：便携包 / 仓库里 app 的上一层就是项目根；开发环境可用环境变量 DAWNREALM_ROOT 指定。"""
+    here = APP_DIR.parent
+    if (here / "longniang_pcr").is_dir() or (here / "src" / "longniang_pcr").is_dir():
+        return here
+    env = os.environ.get("DAWNREALM_ROOT")
+    if env and Path(env).is_dir():
+        return Path(env)
+    cwd = Path.cwd()
+    if (cwd / "longniang_pcr").is_dir() or (cwd / "src" / "longniang_pcr").is_dir():
+        return cwd
+    return here
+
+
+DEFAULT_ROOT = _default_root()
 APP_TITLE = "黎明界"
 WINDOW_SIZE = (1120, 760)
 STOP_WAIT_S = 15.0
 SILENT_S = 180.0
+RELAUNCH_FLAGS = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 STATS_KIND = "dawnrealm-stats"      # 战绩记录导出文件的身份标记（导入时按它认）
 STATS_FORMAT = 1                    # 导出格式版本（改动格式时 +1，导入认得老版本）
@@ -79,13 +95,14 @@ def _s(v: Any, n: int = 0) -> str:
 class App:
     """后台：Launcher + 一次性口令 + 窗口生命周期。"""
 
-    def __init__(self, root: Path, port: int = 0):
+    def __init__(self, root: Path, port: int = 0, token: str = ""):
         self.root = Path(root)
         self.src = self.root / "src" if (self.root / "src").is_dir() else self.root
         self.G = boot(self.src)
         self.launcher = self.G.Launcher(root=self.src, python=self.G.child_python(venv_python(self.root)))
-        self.token = secrets.token_urlsafe(12)
+        self.token = token or secrets.token_urlsafe(12)
         self.quit = threading.Event()
+        self.restart = threading.Event()
         self.last_poll = time.time()
         self.bye = 0.0
         self.update_info: dict[str, Any] = {"state": "off", "version": "", "notes": ""}
@@ -485,10 +502,42 @@ class App:
         elif op == "import_open":
             ok, msg = k.open_import()
         elif op == "folder":
-            ok, msg = k.use_folder("")
+            ok, msg = self.open_sim_folder(k)
+        elif op == "release":
+            ok, msg = self.open_release(k)
         else:
-            ok, msg = True, ""
+            ok, msg = False, f"不认识的操作：{op}"
         return bool(ok), _s(msg), self._sim(k.info())
+
+    @staticmethod
+    def open_sim_folder(k: Any) -> tuple[bool, str]:
+        """打开模拟程序（PCRCalculatorServer.exe）所在文件夹。以前这里错接成 use_folder("")，会清掉设置再重启模拟器。"""
+        folder = _s((k.info() or {}).get("folder"))
+        if not folder or not Path(folder).is_dir():
+            return False, "模拟程序还没装好，没有程序目录可打开"
+        try:
+            os.startfile(str(folder))                      # noqa: S606 —— 打开资源管理器窗口
+        except OSError as e:
+            return False, f"打不开程序目录：{e}（它在 {folder}）"
+        return True, f"已打开程序目录：{folder}"
+
+    @staticmethod
+    def open_release(k: Any) -> tuple[bool, str]:
+        """在浏览器里打开 PCRCalculator 的 GitHub 发布页。"""
+        page = ""
+        try:
+            page = _s((k.import_info() or {}).get("page"))
+        except Exception:  # noqa: BLE001
+            page = ""
+        if not page:
+            return False, "拿不到发布页地址"
+        try:
+            opened = webbrowser.open(page)
+        except Exception as e:  # noqa: BLE001
+            return False, f"打不开浏览器：{e}"
+        if not opened:
+            return False, f"没弹出浏览器，请手动打开：{page}"
+        return True, f"已在浏览器打开发布页：{page}"
 
 # ---------------------------------------------------------------- 数据版本（跟随上游）
     def data_tool(self) -> Path | None:
@@ -730,6 +779,8 @@ class App:
                         ok, msg, rep = app.data_op(body)
                         return self._json({"ok": ok, "msg": msg, "data": rep})
                     if path == "/api/restart":
+                        app.restart.set()
+                        app.quit.set()
                         return self._json({"ok": True, "msg": ""})
                     if path == "/api/quit":
                         app.quit.set()
@@ -779,7 +830,7 @@ class App:
                     return "silent"
         except KeyboardInterrupt:
             return "interrupt"
-        return "quit"
+        return "restart" if self.restart.is_set() else "quit"
 
 
 def _say(text: str) -> None:
@@ -800,14 +851,60 @@ def free_port() -> int:
     return port
 
 
+def close_ui_window(G: Any, wait: float = 5.0) -> None:
+    """关掉本工具开的那扇 Edge / Chrome 应用窗口：只认命令行里带专用 profile（ui-browser）的浏览器进程。"""
+    if sys.platform != "win32":
+        return
+    try:
+        prof = str(G.browser_profile())
+    except Exception:  # noqa: BLE001
+        return
+    ps = ("$p = '" + prof.replace("'", "''") + "'; "
+          "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'msedge.exe' -or $_.Name -eq 'chrome.exe') "
+          "-and $_.CommandLine -and $_.CommandLine.Contains($p) } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                       capture_output=True, timeout=20, creationflags=flags)
+    except Exception:  # noqa: BLE001
+        return
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        time.sleep(0.15)
+        try:
+            chk = "$p = '" + prof.replace("'", "''") + "'; "
+            chk += ("@(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'msedge.exe' -or $_.Name -eq 'chrome.exe') "
+                    "-and $_.CommandLine -and $_.CommandLine.Contains($p) }).Count")
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", chk],
+                               capture_output=True, text=True, timeout=15, creationflags=flags)
+            if (r.stdout or "").strip() == "0":
+                return
+        except Exception:  # noqa: BLE001
+            return
+
+
+def relaunch_command(app: "App", a: argparse.Namespace) -> list[str]:
+    """重启用的命令行：端口和口令沿用旧的，窗口地址和口令不变，重新开窗就能直接连上。"""
+    cmd = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        cmd += ["-X", "utf8", str(Path(__file__).resolve())]
+    cmd += ["--root", str(app.root), "--port", str(app.httpd.server_address[1]), "--token", app.token,
+            "--window", str(a.window[0]), str(a.window[1])]
+    if a.no_window:
+        cmd.append("--no-window")
+    return cmd
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="黎明界自动工具 · 界面")
     ap.add_argument("--root", default=str(DEFAULT_ROOT))
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--token", default="", help="沿用旧进程的口令（重启时用）")
     ap.add_argument("--no-window", action="store_true", help="只起接口，不开窗口（自测、验收用）")
     ap.add_argument("--window", nargs=2, type=int, default=list(WINDOW_SIZE))
     a = ap.parse_args(argv)
-    app = App(Path(a.root), a.port or free_port())
+    app = App(Path(a.root), a.port or free_port(), token=a.token or "")
     app.serve()
     url = f"http://127.0.0.1:{app.httpd.server_address[1]}/?t={app.token}"
     _say(f"  界面地址：{url}")
@@ -831,7 +928,12 @@ def main(argv: list[str] | None = None) -> int:
     _say(f"  退出（{why}）")
     app.close()
     if why == "restart":
-        app.G.relaunch(None, app.src)
+        close_ui_window(app.G)
+        cmd = relaunch_command(app, a)
+        try:
+            subprocess.Popen(cmd, cwd=str(APP_DIR.parent), close_fds=True, creationflags=RELAUNCH_FLAGS)  # noqa: S603
+        except OSError as e:
+            _say(f"  没能重新启动自己：{e}")
     return 0
 
 

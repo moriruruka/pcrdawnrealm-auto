@@ -4,7 +4,7 @@
 
 公主连结国服「黎明界迷宫」的本地自动化工具：读屏幕、发触摸、调用本地战斗模拟程序计算队伍与三选一，不碰游戏客户端、内存、封包或服务器接口。
 
-当前版本 **1.10.4**，变化见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **1.10.5**，变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 能做什么
 
@@ -49,7 +49,7 @@ python -m venv .venv
 
 ## 运行
 
-**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.4-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
+**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.5-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
 
 **从源码跑**：装好依赖后双击仓库根目录的 `启动界面.cmd`，或者手动执行下面这条（图形界面，推荐）：
 

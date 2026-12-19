@@ -35,14 +35,26 @@
   function toast(msg, kind) {
     const box = $("#toast-box");
     if (!box || !msg) return;
+    const text = String(msg);
+    const long = text.length > 36 || text.includes("\n");
     const item = document.createElement("div");
-    item.className = "toast" + (kind ? " is-" + kind : "");
-    item.textContent = String(msg);
-    box.appendChild(item);
-    setTimeout(() => {
+    item.className = "toast" + (kind ? " is-" + kind : "") + (long ? " is-long" : "");
+    item.textContent = text;
+    item.title = "点击关闭";
+    let gone = false;
+    let timer = 0;
+    const dismiss = () => {
+      if (gone) return;
+      gone = true;
+      clearTimeout(timer);
       item.classList.add("is-out");
       setTimeout(() => item.remove(), 220);
-    }, 2800);
+    };
+    item.addEventListener("click", dismiss);
+    box.appendChild(item);
+    while (box.children.length > 4) box.firstElementChild.remove();
+    // 短提示 3.2 秒，长提示（带换行的报错 / 路径说明）停 7 秒，点一下也能立刻关
+    timer = setTimeout(dismiss, long ? 7000 : 3200);
   }
 
   // 2) 请求层
@@ -646,11 +658,11 @@
     }
 
     async function handleRestart() {
-      const yes = await openModal("确定要重启应用吗？");
+      const yes = await openModal("确定要重启应用吗？正在跑的任务和模拟程序会先停下，窗口会自动重新打开。");
       if (!yes) return;
       try {
         await api("/api/restart", { method: "POST" });
-        toast("正在重启应用…", "info");
+        toast("正在重启应用，窗口稍后自动重新打开…", "info");
       } catch (err) {
         toast(err.message, "error");
       }
@@ -667,9 +679,10 @@
         const yes = await openModal("确定要退出应用吗？");
         if (!yes) return;
         try {
-          stopPoll();
           await api("/api/quit", { method: "POST" });
           toast("应用已退出", "info");
+          stopPoll();
+          setTimeout(() => { try { window.close(); } catch (_) { /* 服务器会关窗口 */ } }, 120);
         } catch (err) {
           toast(err.message, "error");
         }
@@ -1738,6 +1751,8 @@
       btn.className = "btn btn-sm " + (op === "download" && state === "missing" ? "btn-primary" : meta.cls);
       btn.textContent = label;
       btn.disabled = disabled;
+      if (disabled) btn.title = busy ? "模拟程序正在准备，稍候再试" : "现在不可用";
+      else btn.title = "";
       btn.addEventListener("click", () => triggerSimOp(op));
       actionsEl.appendChild(btn);
     }
@@ -1993,6 +2008,7 @@
     if (!dataUI.text || S.authDead) return;
     dataUI.badge.textContent = "检查中";
     dataUI.badge.className = "state-pill is-idle";
+    if (fresh && dataUI.text) dataUI.text.textContent = "正在向上游（GitHub）查有没有新数据，可能要几秒…";
     try {
       const data = await api("/api/data" + (fresh ? "?fresh=1" : ""));
       dataPaint(data);
@@ -2029,16 +2045,16 @@
     if (check) check.addEventListener("click", () => loadData(true));
     const apply = $("#data-apply");
     if (apply) {
-      apply.addEventListener("click", () => {
-        if (!window.confirm("从上游拉取基础数据？会先整份备份，校验不过自动回滚。")) return;
-        dataOp("apply", apply);
+      apply.addEventListener("click", async () => {
+        const yes = await openModal("从上游拉取基础数据？会先整份备份，覆盖后校验，校验不过自动回滚。");
+        if (yes) dataOp("apply", apply);
       });
     }
     const derived = $("#data-derived");
     if (derived) {
-      derived.addEventListener("click", () => {
-        if (!window.confirm("重建数据快照？下次开跑会按模拟程序的库重新生成。")) return;
-        dataOp("derived", derived);
+      derived.addEventListener("click", async () => {
+        const yes = await openModal("重建数据快照？下次开跑会按模拟程序的库重新生成。");
+        if (yes) dataOp("derived", derived);
       });
     }
   }
