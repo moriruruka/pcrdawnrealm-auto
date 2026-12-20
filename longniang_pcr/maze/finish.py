@@ -25,6 +25,12 @@ def on_result(ctx: Ctx, seen: Seen) -> None:
         return
     if btn == "close":
         ctx.log.shot(seen.img, "result_final", png=True)      # 最后的分数页留一张原图
+        got = ctx.eyes.result_score(seen.img)
+        if got is not None and got != s.actual_score:
+            s.actual_score = got
+            ctx.log.say(f"      结算页读到的实际得分：{got:,}（之前估的是 {s.final_score:,}）" if s.final_score is not None
+                        else f"      结算页读到的实际得分：{got:,}（这一局接手时不估分，用实际得分）")
+            ctx.log.event("result_score", score=got, predicted=s.final_score)
     tap_key(ctx, seen, "result.btn", "关闭（结算）" if btn == "close" else "下一步（结算）")
 
 

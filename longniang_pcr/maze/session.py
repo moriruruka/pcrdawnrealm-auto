@@ -34,6 +34,7 @@ class Row:
     wins: dict[str, int]
     losses: int
     score: int | None
+    actual: bool = False                         # score 是结算页读到的实际得分（不是估分）
 
 
 @dataclass
@@ -110,14 +111,17 @@ class Session:
         result = ("没票停下" if res.stop_all else "打通了" if res.cleared else "停在最终首领跟前" if res.hold
                   else "没到分，撤退重打" if redo else f"撤退（{res.why or '没写原因'}）")
         shown = "（接手的一局）" if s.took_over else guild
-        self.out.rows.append(Row(len(self.out.rows) + 1, shown, result, res.seconds / 60.0, len(s.moves), dict(s.wins), s.losses, res.score))
+        self.out.rows.append(Row(len(self.out.rows) + 1, shown, result, res.seconds / 60.0, len(s.moves), dict(s.wins), s.losses,
+                                 res.score, actual=bool(res.score_actual)))
         route = " → ".join(KIND_CN.get(m, m) for m in s.moves) or "（一格都没走）"
         self.log.say("")
         self.log.say(f"  走过的格子：{route}")
         if (res.cleared or res.at_final) and res.score:      # 预测分数：和 V1.14 一样，走到最终首领跟前的局说一遍估分、离目标差多少
             self.log.say(f"  这一局要是把最终首领打掉，最终分数是 {res.score:,}（角色 {s.hud.chars}、遗物 {s.hud.relics}，"
                          f"普通战 {s.moves.count('normal')} 场、极难 {s.moves.count('extreme')} 场），{shortfall(res.score)}。")
-        if (res.cleared or res.at_final) and not s.took_over and self.guild_book is not None:
+        # 2026-12-20：接手的一局也记进公会成绩（以前跳过，次数和平均用时都漏了它）。
+        # 接手时没法从游戏画面读公会名，用的是这次排队选定的那家 —— 「刷分」恒定按理论均分挑，和原局是同一家。
+        if (res.cleared or res.at_final) and self.guild_book is not None:
             self.guild_book.record(guild, res.score, res.seconds / 60.0, "cleared" if res.cleared else "final")
             self.guild_book.save()
 
@@ -216,9 +220,13 @@ class Session:
                     passes = s.get("passes_before")
                     used = ("用了 1 张门票" if (passes or 0) > 0
                             else "你手里 0 张通行证：照样打完了，但结算没有奖励")
-                    self.log.say(f"  ✓ 第 {lap - 1} 局打完了：最终首领打掉、已经结算，{used}"
-                                 + (f"（估分 {res.score:,}" + (f"，分数线 {opts.settle:,}" if opts.settle else "") + "）" if res.score else "")
-                                 + f"；用时 {res.seconds / 60:.0f} 分钟。")
+                    if res.score_actual:
+                        sc_note = f"（结算页得分 {res.score:,}）"
+                    elif res.score:
+                        sc_note = f"（估分 {res.score:,}" + (f"，分数线 {opts.settle:,}" if opts.settle else "") + "）"
+                    else:
+                        sc_note = ""
+                    self.log.say(f"  ✓ 第 {lap - 1} 局打完了：最终首领打掉、已经结算，{used}{sc_note}；用时 {res.seconds / 60:.0f} 分钟。")
                     if lap <= total:
                         self._rest()
                     continue
@@ -270,5 +278,5 @@ def summary_lines(title: str, started: float, out: Outcome) -> list[str]:
     for row in out.rows:
         wins = "、".join(f"{KIND_CN[k]} {v}" for k, v in row.wins.items() if v) or "没打赢过"
         lines.append(f"  第 {row.n} 趟 {row.guild}：{row.result}；{row.moves} 格，赢 {wins}，输 {row.losses} 场；"
-                     + (f"估分 {row.score:,}；" if row.score else "") + f"{row.minutes:.0f} 分钟")
+                     + (f"{'得分' if row.actual else '估分'} {row.score:,}；" if row.score else "") + f"{row.minutes:.0f} 分钟")
     return lines

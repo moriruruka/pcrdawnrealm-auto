@@ -626,6 +626,21 @@ class Eyes:
                 return name
         return None
 
+    def result_score(self, img: np.ndarray) -> int | None:
+        """结算页顶上那个大号总分（RESULT 下面的数字，如 51,400）；读不到返回 None。
+        只认上半屏、字高 >= 44 的纯数字框 —— 下面「分数明细」和令牌/碎片/金币那些小字不在此列。
+        接手的一局（history_unseen）平时不估分，这里读到的就是它的实际得分。"""
+        for text, (x, y, w, h), sc in ocr.read_items(to_norm(img)):
+            if sc < 0.5 or h < 44 or y + h / 2.0 > 215:
+                continue
+            raw = re.sub(r"\s+", "", text)
+            if re.fullmatch(r"\d{1,3}(?:,\d{3})+|\d{3,9}", raw):
+                try:
+                    return int(raw.replace(",", ""))
+                except ValueError:
+                    continue
+        return None
+
     def chest_open(self, img: np.ndarray) -> bool:
         """「宝箱开封结果」翻开了没有（翻开以后才有「确认」）。"""
         return "chest_ok" in self.book.marks and self.book.has_mark(img, "chest_ok")

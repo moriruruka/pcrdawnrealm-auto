@@ -92,6 +92,23 @@ def _s(v: Any, n: int = 0) -> str:
     return str(v or "")[:n] if n else str(v or "")
 
 
+def _run_score(text: str) -> int | None:
+    """一条运行记录里的得分。小结每一趟一行：打通了的那趟写「估分 X」（现在结算页读到的写真数也行），
+    撤退的趟也可能有估分 —— 有打通的行就只认打通的行（取其中最大的），没有才取所有估分里最大的。"""
+    cleared: list[int] = []
+    others: list[int] = []
+    for line in text.splitlines():
+        for m in re.finditer(r"(?:估分|得分)\s*([0-9][0-9,]*)", line):
+            try:
+                val = int(m.group(1).replace(",", ""))
+            except ValueError:
+                continue
+            (cleared if "打通了" in line else others).append(val)
+    if cleared:
+        return max(cleared)
+    return max(others) if others else None
+
+
 class App:
     """后台：Launcher + 一次性口令 + 窗口生命周期。"""
 
@@ -250,16 +267,22 @@ class App:
         runs = []
         for r in st.get("runs", []) or []:
             text = _s(r.get("text"))
-            mins = None
-            m = re.search(r"用时\s*([0-9.]+)\s*分钟", text)
-            if m:
-                mins = round(float(m.group(1)), 1)
-            score = None
-            m2 = re.search(r"估分\s*([0-9,]+)", text)
-            if m2:
-                score = int(m2.group(1).replace(",", ""))
+            secs = r.get("seconds")
+            if not isinstance(secs, (int, float)) or isinstance(secs, bool) or secs <= 0:
+                secs = None
+                m = re.search(r"用时\s*([0-9.]+)\s*分钟", text)
+                if m:
+                    secs = float(m.group(1)) * 60.0
+            if secs is not None:
+                secs = round(float(secs), 1)
+            mins = round(secs / 60.0, 1) if secs is not None else None
+            code = r.get("code")
+            if isinstance(code, int) and not isinstance(code, bool):
+                ok = code == 0
+            else:
+                ok = ("打完了" in text) if text else None
             runs.append({"at": _s(r.get("when")), "name": _s(r.get("title")), "head": _s(r.get("head")),
-                         "text": text[:600], "minutes": mins, "ok": ("打完了" in text) if text else None, "score": score})
+                         "text": text[:600], "seconds": secs, "minutes": mins, "ok": ok, "score": _run_score(text)})
         return {"guilds": guilds, "runs": runs}
 
     # ---------------- 战绩记录：导出 / 导入 / 重置 ----------------

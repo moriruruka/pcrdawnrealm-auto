@@ -158,8 +158,12 @@ def save_run(project: Path, record: dict[str, Any]) -> Path | None:
         return None
 
 
-def run_records(project: Path, limit: int = RUNS_SHOWN) -> list[dict[str, str]]:
-    """运行记录，新的在前：[{when, title, head, text}]。读不了的那条跳过。"""
+def run_records(project: Path, limit: int = RUNS_SHOWN) -> list[dict[str, Any]]:
+    """运行记录，新的在前：[{when, title, head, text, key, started, ended, code, seconds}]。读不了的那条跳过。
+
+    2026-12-20：JSON 里本来就有的 key / started / ended / code 一起带出去 —— 界面按 code 判成功失败、
+    按 started→ended 算耗时，不再从小结文字里找「打完了」「用时 N 分钟」（扫描练度没有这几个字，
+    迷宫的小结也只写「从 … 到 …」「N 分钟」，接手的一局连估分都没有）。"""
     try:
         files = sorted((f for f in (Path(project) / "logs" / RUNS).iterdir() if f.suffix == ".json" and LAP_DIR.match(f.name)),
                        key=lambda f: f.name, reverse=True)
@@ -172,8 +176,16 @@ def run_records(project: Path, limit: int = RUNS_SHOWN) -> list[dict[str, str]]:
             started = float(d.get("started"))
         except (OSError, ValueError, TypeError):
             continue
+        try:
+            ended = float(d.get("ended"))
+        except (TypeError, ValueError):
+            ended = None
+        code = d.get("code")
+        code = int(code) if isinstance(code, int) and not isinstance(code, bool) else None
+        seconds = round(ended - started, 1) if ended is not None and ended >= started else None
         out.append({"when": time.strftime("%m-%d %H:%M", time.localtime(started)), "title": str(d.get("title") or ""),
-                    "head": str(d.get("head") or "")[:80], "text": str(d.get("text") or "")[:4000]})
+                    "head": str(d.get("head") or "")[:80], "text": str(d.get("text") or "")[:4000],
+                    "key": str(d.get("key") or ""), "started": started, "ended": ended, "code": code, "seconds": seconds})
     return out
 
 

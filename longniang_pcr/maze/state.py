@@ -61,9 +61,13 @@ class Scratch:
     glow_search: int = 0                         # 一直没看到发光的格子、拖地图去找过几次
     pending_ly: int | None = None                # 正要走上去的那一格在哪一行
     pending_kind: str | None = None              # 地图上看那一格是什么（normal / extreme / boss / None = 非战斗或没认出来）
+    pending_fight: Any = None                    # 点那一格的时候 state.fight 是哪一场（之后开打的是新的一场；还是这一场 = 没开打）
+    pending_move: str | None = None              # 点那一格以后「移动目标确认」上写的类型（确认没点成时补记这一步用）
     join_tries: int = 0                          # 「角色加入」上名字还没显示全，等了几次
     join_done: bool = False                      # 这一个「角色加入」已经记过了
     choice_tries: int = 0                        # 三选一页面上的字还没显示全，等了几次
+    settle_tries: int = 0                        # 三选一的卡片还在往上滑（「选择」按钮不在一条线上），等了几次
+    stuck_pick: tuple[str, str, int] | None = None   # 三选一点了「选择」页面一直没走：(哪种题, 候选, 选的第几个)，同一道题再见到照它再点
     guild_swipes: int = 0                        # 公会选择页：朝一个方向拖了几次
     guild_dir: int = -1
     guild_turns: int = 0
@@ -128,6 +132,7 @@ class RunState:
     rejoin: bool = False                         # 换日、掉线以后正在走回这一局
     rejoin_taps: int = 0
     final_score: int | None = None               # 走到最终首领跟前时算的「打掉它能得多少分」
+    actual_score: int | None = None              # 结算 RESULT 页读到的实际总分（接手的一局不估分，靠它补上得分）
     # 每进一层算的估分（2026-12-10 加：score.project / score.ceiling）。只用来记日志、校准系数，不参与决策
     ceil_trace: list = field(default_factory=list)
 
@@ -213,5 +218,6 @@ class LapResult:
     why: str = ""
     pass_note: str = ""
     seconds: float = 0.0
-    score: int | None = None
+    score: int | None = None                     # 估分；接手的一局读完结算页以后是实际得分
+    score_actual: bool = False                   # score 是不是结算页读到的实际得分（不是估分）
     state: dict[str, Any] = field(default_factory=dict)
