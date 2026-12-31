@@ -3,7 +3,7 @@
 r"""数据体检：检查这个 fork 自己的数据文件还站不站得住。
 
 用法：
-    python tools\validate_data.py                       # 查默认的项目（本仓库根目录）
+    python tools\validate_data.py                       # 查默认的项目（当前工作区的 src）
     python tools\validate_data.py --src <项目 src 目录> [--json]
 
 查什么：
@@ -18,13 +18,12 @@ r"""数据体检：检查这个 fork 自己的数据文件还站不站得住。
 from __future__ import annotations
 
 import argparse
-import os
 import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_SRC = Path(os.environ.get("PCR_ROOT") or Path(__file__).resolve().parent.parent)
+DEFAULT_SRC = Path(__file__).resolve().parents[1] / "src"
 
 # 数量下限（国服 2026-11-30 那版的实测值再放宽一点，降到这个数以下基本就是文件被截断/换错）
 MIN_QUEST = 250
@@ -68,7 +67,9 @@ def _gamedata(src: Path, out: list[Check]):
         if str(src) not in sys.path:
             sys.path.insert(0, str(src))
         from longniang_pcr.sim.gamedata import GameData   # noqa: PLC0415
+        from longniang_pcr.sim.snapshots import verify
         gd = GameData.load(snap)
+        verify(gd, snap.stem.removeprefix("cn_"))
     except Exception as e:                                # noqa: BLE001 - 体检就是把异常收成一行
         out.append(Check("FAIL", "游戏资料快照", f"{snap.name} 读不进来：{type(e).__name__}: {e}"))
         return None
@@ -146,13 +147,15 @@ def _train(src: Path, out: list[Check], gd):
 
 
 def _account(src: Path, out: list[Check]):
-    path = src / "data" / "account.json"
+    from longniang_pcr.account import profiles
+    from longniang_pcr.account.store import Account
+    path = profiles.active_path(src)
     try:
-        data = _load_json(path)
-    except ValueError as e:
+        acc = Account.load(path)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
         out.append(Check("FAIL", "账号练度", str(e)))
         return
-    units = data.get("units") or []
+    units = acc.units
     lvl = "PASS" if len(units) >= 50 else "WARN"
     out.append(Check(lvl, "账号练度", f"{len(units)} 个角色，{path.stat().st_size // 1024} KB"))
 
@@ -162,6 +165,22 @@ def run(src: Path) -> list[Check]:
     if not (src / "longniang_pcr").is_dir():
         return [Check("FAIL", "项目目录", f"{src} 里没有 longniang_pcr（--src 要指到 src 目录）")]
     gd = _gamedata(src, out)
+    from longniang_pcr.sim.request import REQUEST_FORMAT
+    try:
+        from data_guard import validate, FILES
+    except ModuleNotFoundError:
+        from tools.data_guard import validate, FILES
+    try:
+        tables = validate(src)
+        out.append(Check("PASS", "公共数据完整性", "6 份表的结构、字段、取值和关卡一致性检查通过"))
+        version = tables[FILES[4]]["version"]
+        cn = next(s for s in version["data"].split(",") if len(s) == 12 and s.isdigit())
+        matches = gd and gd.version == cn and version["request"] == REQUEST_FORMAT
+        detail = f"公共训练使用国服 {cn}，请求格式 {version['request']}。当前国服 {getattr(gd, 'version', '未知')}，请求格式 {REQUEST_FORMAT}"
+        out.append(Check("PASS" if matches else "WARN", "公共评分时效", detail +
+                         ("" if matches else "。仅用于排序，最终以本地模拟为准。可重新生成账号评分。")))
+    except ValueError as e:
+        out.append(Check("FAIL", "公共数据完整性", str(e)))
     _plain(src, out, "data/enemies.json", MIN_ENEMY, "敌人表", key="enemies")
     _plain(src, out, "data/events.json", MIN_EVENT, "事件表", key="sources")
     _plain(src, out, "data/faces.json", MIN_FACE, "头像库", key="faces")

@@ -697,12 +697,6 @@
         schedulePoll(POLL_HIDDEN_MS);
       }
     });
-
-    window.addEventListener("pagehide", () => {
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(withToken("/api/bye"));
-      }
-    });
   }
 
   // 9) 初始化入口

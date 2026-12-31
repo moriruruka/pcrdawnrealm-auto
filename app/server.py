@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -47,13 +48,13 @@ DEFAULT_ROOT = _default_root()
 APP_TITLE = "黎明界"
 WINDOW_SIZE = (1120, 760)
 STOP_WAIT_S = 15.0
-SILENT_S = 180.0
+UI_TITLE = APP_TITLE + " · 自动工具"   # 工具窗口的标题（index.html 的 <title> 与 app.js 里设的 document.title 都是这个）
 RELAUNCH_FLAGS = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 STATS_KIND = "dawnrealm-stats"      # 战绩记录导出文件的身份标记（导入时按它认）
 STATS_FORMAT = 1                    # 导出格式版本（改动格式时 +1，导入认得老版本）
 GUILD_KEEP = 60                     # 每个公会留最近这么多局（与引擎 GuildBook.KEEP 一致）
-STAT_NAME = re.compile(r"^\d{8}-\d{6}_")     # logs/runs、logs/laps 下面记录文件名的开头
+STAT_NAME = re.compile(r"^\d{8}-\d{6}_[a-zA-Z0-9_]+\.json$")     # logs/runs、logs/laps 下面记录文件名的开头
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -112,23 +113,28 @@ def _run_score(text: str) -> int | None:
 class App:
     """后台：Launcher + 一次性口令 + 窗口生命周期。"""
 
-    def __init__(self, root: Path, port: int = 0, token: str = ""):
+    def __init__(self, root: Path, port: int = 0, token: str = "", *, desktop: bool = False):
+        self.desktop = desktop
         self.root = Path(root)
         self.src = self.root / "src" if (self.root / "src").is_dir() else self.root
         self.G = boot(self.src)
-        self.launcher = self.G.Launcher(root=self.src, python=self.G.child_python(venv_python(self.root)))
+        worker = self.root / "runtime" / "python.exe"
+        python = str(worker) if desktop and worker.is_file() else venv_python(self.root)
+        self.launcher = self.G.Launcher(root=self.src, python=self.G.child_python(python))
+        from longniang_pcr.ui.active_maze import Monitor
+        self.monitor = Monitor(self.src)
         self.token = token or secrets.token_urlsafe(12)
         self.quit = threading.Event()
         self.restart = threading.Event()
-        self.last_poll = time.time()
-        self.bye = 0.0
         self.update_info: dict[str, Any] = {"state": "off", "version": "", "notes": ""}
         self.data_cache: dict[str, Any] = {"at": 0.0, "data": {}}
         # 外部运行（我在命令行 / 调试脚本里起的 maze）：界面照样显示进度、计时、输出。
         # 只读它写出来的 logs/laps/<局>/log.txt，不碰进程本身；停止按钮通过按 F12 生效。
         self.ext: dict[str, Any] = {"path": None, "lines": [], "base": 0}
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
-        self.httpd.daemon_threads = True
+        self.httpd = None
+        if not desktop:
+            self.httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+            self.httpd.daemon_threads = True
 
     # ---------------- 数据整理（契约 v1） ----------------
     def menu(self) -> dict[str, Any]:
@@ -176,13 +182,15 @@ class App:
     def state(self, since: int) -> dict[str, Any]:
         st = self.launcher.state(since)
         out = dict(st)
-        if not st.get("running"):
+        if not self.desktop and not st.get("running"):
             ext = self._ext_state(since)
             if ext is not None:
                 ext["sim"] = self._sim(st.get("sim") or {})
                 return ext
         out["sim"] = self._sim(st.get("sim") or {})
         out["lines"] = [_s(x, 4000) for x in (st.get("lines") or [])]
+        if self.desktop:
+            self.monitor.poll(out, self.G.state_dir())
         return out
 
     # ---------------- 命令行起的运行：借 logs/laps 让界面也能看 ----------------
@@ -352,121 +360,152 @@ class App:
             running = False
         return "正在跑一局：等它停下再改战绩记录（不然这一局结束时会把旧成绩写回去）" if running else ""
 
+    def _commit_stats(self, changes: dict[Path, bytes | None], tag: str, text: str) -> tuple[bool, str]:
+        from longniang_pcr.sim.snapshots import atomic_write
+        path, runs_dir = self._stat_files()
+        try:
+            has_old = path.is_file() or any(STAT_NAME.fullmatch(f.name) for f in runs_dir.glob("*.json"))
+            backup = self._stat_backup(tag)
+            if has_old and not backup:
+                return False, "未能备份现有战绩，已取消操作。"
+            before = {p: p.read_bytes() if p.exists() else None for p in changes}
+        except OSError as exc:
+            return False, f"读取原战绩失败，已取消操作。{exc}"
+        applied = []
+        suffix = f"  原记录已备份到 {backup}" if backup else ""
+        try:
+            for p, new in changes.items():
+                if new == before[p]:
+                    continue
+                if new is None:
+                    p.unlink()
+                else:
+                    atomic_write(p, new)
+                applied.append(p)
+        except OSError as exc:
+            failed = []
+            for p in reversed(applied):
+                try:
+                    if before[p] is None:
+                        p.unlink(missing_ok=True)
+                    else:
+                        atomic_write(p, before[p])
+                except OSError:
+                    failed.append(p.name)
+            status = "已回滚。" if not failed else "部分文件未能回滚，请从备份恢复。" + "、".join(failed)
+            return False, f"写入战绩失败，{exc}。{status}" + suffix
+        return True, text + suffix
+
     def stats_reset(self, body: dict[str, Any]) -> tuple[bool, str]:
-        """清空战绩记录（默认「公会成绩」+「运行历史」）。清之前整份备份，截图/账号/选项都不动。"""
         busy = self._stats_busy()
         if busy:
             return False, busy
         what = body.get("what")
-        parts = [str(x) for x in what] if isinstance(what, list) and what else ["guilds", "runs"]
-        parts = [p for p in parts if p in ("guilds", "runs")]
-        if not parts:
-            return False, "没说要清哪一部分（guilds / runs）"
+        parts = what if isinstance(what, list) and what else ["guilds", "runs"]
         path, runs_dir = self._stat_files()
-        backup = self._stat_backup("reset")
-        done: list[str] = []
+        changes: dict[Path, bytes | None] = {}
+        done = []
         if "guilds" in parts:
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps({"runs": {}}, ensure_ascii=False, indent=1), encoding="utf-8")
-            except OSError as e:
-                return False, f"公会成绩没清掉：{e}"
+            changes[path] = b'{"runs": {}}'
             done.append("公会成绩")
         if "runs" in parts:
-            gone = 0
-            if runs_dir.is_dir():
-                for f in runs_dir.glob("*.json"):
-                    if not STAT_NAME.match(f.name):
-                        continue
-                    try:
-                        f.unlink()
-                        gone += 1
-                    except OSError:
-                        pass
-            done.append(f"运行历史 {gone} 条")
-        tail = f"（原记录备份在 {backup}）" if backup else ""
-        return True, "已重置：" + "、".join(done) + tail
+            old = [p for p in runs_dir.glob("*.json") if STAT_NAME.fullmatch(p.name)]
+            changes.update({f: None for f in old})
+            done.append(f"运行历史 {len(old)} 条")
+        if not done:
+            return False, "请选择公会成绩或运行历史"
+        return self._commit_stats(changes, "reset", "已清空" + "、".join(done))
 
     @staticmethod
     def _run_name(rec: dict[str, Any]) -> str | None:
-        """运行历史存成 logs/runs/<开始时间>_<功能>.json（与引擎 runlog.save_run 一致）。"""
         try:
             started = float(rec.get("started"))
-        except (TypeError, ValueError):
+            key = rec.get("key")
+            if not isinstance(key, str) or not re.fullmatch("[0-9A-Za-z_]{1,64}", key):
+                return None
+            if not 0 < started < 253402300800:
+                return None
+            return f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(started))}_{key}.json"
+        except (TypeError, ValueError, OSError, OverflowError):
             return None
-        key = re.sub(r"[^0-9A-Za-z_]", "", str(rec.get("key") or "run")) or "run"
-        return f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(started))}_{key}.json"
 
     def stats_import(self, body: dict[str, Any]) -> tuple[bool, str]:
-        """导入一份导出的战绩记录。mode=merge（默认，同一局不重复计入）或 replace（整份覆盖）。"""
+        """先预检所有记录。合并只加新记录，覆盖同时移除不在备份中的历史记录。"""
         busy = self._stats_busy()
         if busy:
             return False, busy
         data = body.get("data")
-        if not isinstance(data, dict):
-            return False, "这个文件里没有战绩记录（要选导出的那个 .json）"
-        if str(data.get("kind") or "") != STATS_KIND:
-            return False, "这不是「战绩记录」的导出文件"
-        try:
-            fmt = int(data.get("format") or 0)
-        except (TypeError, ValueError):
-            fmt = 0
-        if fmt > STATS_FORMAT:
-            return False, f"这份文件是更新版程序导出的（格式 {fmt}），当前程序只认到 {STATS_FORMAT}"
+        if not isinstance(data, dict) or data.get("kind") != STATS_KIND:
+            return False, "请使用本程序导出的战绩 JSON 文件。"
+        if type(data.get("format")) is not int or not 1 <= data["format"] <= STATS_FORMAT:
+            return False, "这份战绩的格式版本不受支持。"
         g = data.get("guilds")
-        guilds_in = g.get("runs") if isinstance(g, dict) else None
-        if not isinstance(guilds_in, dict):
-            guilds_in = {}
-        runs_in = [r for r in (data.get("runs") or []) if isinstance(r, dict)]
-        if not guilds_in and not runs_in:
-            return False, "文件里既没有公会成绩，也没有运行历史"
-        mode = "replace" if str(body.get("mode") or "") == "replace" else "merge"
+        guilds = g.get("runs") if isinstance(g, dict) else None
+        runs = data.get("runs")
+        if not isinstance(guilds, dict) or not isinstance(runs, list):
+            return False, "公会成绩或运行历史的格式不完整。"
+        if not runs and not any(guilds.values()):
+            return False, "这份文件没有可导入的记录。"
+        replace = body.get("mode") == "replace"
         path, runs_dir = self._stat_files()
-        backup = self._stat_backup("import")
-        book = {} if mode == "replace" else self._guild_book()
-        guilds_n = 0
-        for guild, rows in guilds_in.items():
-            rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-            if not rows:
-                continue
-            name = str(guild)
-            if mode == "replace":
-                book[name] = rows[-GUILD_KEEP:]
-                guilds_n += 1
-                continue
-            have = book.setdefault(name, [])
-            seen = {(str(r.get("t")), r.get("score"), str(r.get("result") or "")) for r in have}
-            fresh = [r for r in rows if (str(r.get("t")), r.get("score"), str(r.get("result") or "")) not in seen]
-            if fresh:
-                have.extend(fresh)
-                have.sort(key=lambda r: str(r.get("t") or ""))
-                del have[:-GUILD_KEEP]
-                guilds_n += 1
+        changes: dict[Path, bytes | None] = {}
+        if replace:
+            changes.update({f: None for f in runs_dir.glob("*.json") if STAT_NAME.fullmatch(f.name)})
+        def encode(obj):
+            return json.dumps(obj, ensure_ascii=False, indent=1, allow_nan=False).encode("utf8")
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"runs": book}, ensure_ascii=False, indent=1), encoding="utf-8")
-        except OSError as e:
-            return False, f"公会成绩没写进去：{e}"
-        runs_n = 0
-        try:
-            runs_dir.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            runs_dir = None
-        for rec in runs_in if runs_dir is not None else []:
-            fname = self._run_name(rec)
-            if not fname:
-                continue
-            f = runs_dir / fname
-            if f.exists() and mode != "replace":
-                continue
-            try:
-                f.write_text(json.dumps(rec, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-                runs_n += 1
-            except OSError:
-                pass
-        tail = f"（原记录备份在 {backup}）" if backup else ""
-        verb = "覆盖并导入" if mode == "replace" else "已导入"
-        return True, f"{verb}：公会 {guilds_n} 家、运行历史 {runs_n} 条{tail}"
+            book = {} if replace else self._guild_book()
+            if not replace and path.exists():
+                existing = json.loads(path.read_text("utf8"))
+                if not isinstance(existing, dict) or existing.get("runs") != book:
+                    raise ValueError("现有公会记录有损坏，已保留原文件")
+            count = n = 0
+            for name, rows in guilds.items():
+                if not isinstance(name, str) or not name.strip() or not isinstance(rows, list):
+                    raise ValueError("公会名称或记录格式错误")
+                have = book.setdefault(name, [])
+                seen = {(r.get("t"), r.get("score"), r.get("result")) for r in have}
+                added = False
+                for r in rows:
+                    if (not isinstance(r, dict) or not isinstance(r.get("t"), str)
+                            or "score" not in r or "minutes" not in r or not isinstance(r.get("result"), str)
+                            or (r["score"] is not None and (type(r["score"]) is not int or r["score"] < 0))
+                            or (r["minutes"] is not None and (type(r["minutes"]) not in (int, float) or r["minutes"] < 0))):
+                        raise ValueError(f"{name} 的成绩缺失或非法")
+                    key = (r["t"], r["score"], r["result"])
+                    if key not in seen:
+                        seen.add(key)
+                        have.append(r)
+                        added = True
+                if added:
+                    have.sort(key=lambda r: r["t"])
+                    del have[:-GUILD_KEEP]
+                    count += 1
+            if replace or count:
+                changes[path] = encode({"runs": book})
+            for r in runs:
+                name = self._run_name(r) if isinstance(r, dict) else None
+                if (not name or type(r.get("started")) not in (int, float)
+                        or type(r.get("ended")) not in (int, float) or r["ended"] < r["started"]
+                        or type(r.get("code")) is not int
+                        or any(not isinstance(r.get(k), str) for k in ("title", "head", "text"))):
+                    raise ValueError("运行历史有缺失字段、非法时间或错误类型")
+                f = runs_dir / name
+                if not replace and f.exists():
+                    continue
+                raw = encode(r)
+                if changes.get(f) is not None:
+                    if changes[f] != raw:
+                        raise ValueError("同一时间的运行历史内容冲突")
+                    continue
+                changes[f] = raw
+                n += 1
+        except (OSError, ValueError, TypeError, OverflowError, KeyError) as exc:
+            return False, f"战绩校验失败，未写入。{exc}"
+        if not changes:
+            return True, "没有新记录，已跳过重复项。"
+        msg = "覆盖并导入" if replace else "已合并"
+        return self._commit_stats(changes, "import", f"{msg}公会 {count} 家、运行历史 {n} 条。")
 
     def run(self, body: dict[str, Any]) -> tuple[bool, str]:
         from longniang_pcr.maze.options import RunOptions  # noqa: PLC0415  （项目里的唯一来源）
@@ -571,37 +610,15 @@ class App:
                 return f
         return None
 
-    @staticmethod
-    def _local_proxy() -> str:
-        """本机有没有常见的 HTTP 代理端口在监听。有就给子进程用上。
-
-        为什么要它：Python 不读 Windows 的「系统代理」设置，只认环境变量。走系统代理时命令行和
-        子进程容易连不上外网；把端口塞进 env 之后，两种模式下子进程都能出网。
-        """
-        import socket as _sk
-
-        for port in (7890, 7891, 7897, 1080):
-            try:
-                with _sk.create_connection(("127.0.0.1", port), timeout=0.25):
-                    return f"http://127.0.0.1:{port}"
-            except OSError:
-                continue
-        return ""
-
     def _run_tool(self, tool: Path, args: list[str], timeout: float):
         """跑 tools 里的脚本。子进程的 stdout 是管道 → Windows 下默认按 GBK 编，所以强制 UTF-8。"""
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
-        proxy = self._local_proxy()
-        if proxy:
-            for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-                env.setdefault(k, proxy)
-            env.setdefault("NO_PROXY", "127.0.0.1,localhost")
-            env.setdefault("no_proxy", "127.0.0.1,localhost")
-        cmd = [sys.executable, "-X", "utf8", str(tool), "--src", str(self.src)] + list(args)
+        # urllib 读取已有的系统或进程代理配置。
+        cmd = [self.launcher.python, "-X", "utf8", str(tool), "--src", str(self.src)] + list(args)
         return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", env=env, timeout=timeout)
+                              errors="replace", env=env, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def data_check(self, fresh: bool = False) -> dict[str, Any]:
         """上游事实数据有没有更新。走 GitHub API，网络慢时 40 秒超时，结果缓存 120 秒。"""
@@ -641,8 +658,14 @@ class App:
         tool = self.data_tool()
         if not tool:
             return False, "找不到 tools/sync_upstream.py", {}
-        op = _s(body.get("op")) or "apply"
+        if self.launcher.running() or self.launcher.sim.job:
+            return False, "请等当前任务结束后再更新数据。", {}
+        op = _s(body.get("op"))
+        if op not in ("derived", "apply"):
+            return False, "未知数据操作", {}
         args = ["--derived"] if op == "derived" else ["--apply", "--yes"]
+        if op == "apply" and body.get("tag"):
+            args.extend(["--tag", str(body["tag"])])
         try:
             r = self._run_tool(tool, args, 300)
         except subprocess.TimeoutExpired:
@@ -650,7 +673,7 @@ class App:
         lines = [l for l in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines() if l.strip()]
         tail = "；".join(lines[-3:])[:300] if lines else "（没输出）"
         ok = r.returncode == 0
-        return ok, tail, self.data_check(fresh=True)
+        return ok, tail, self.data_check(fresh=True) if op == "apply" else {}
 
     def start_update_check(self) -> None:
         def work() -> None:
@@ -714,7 +737,6 @@ class App:
             def do_GET(self) -> None:  # noqa: N802
                 u = urllib.parse.urlsplit(self.path)
                 path, q = u.path, urllib.parse.parse_qs(u.query)
-                app.last_poll = time.time()
                 if path.startswith("/api/"):
                     if path == "/api/ping":
                         return self._json({"ok": True, "app": APP_TITLE, "token_ok": self._ok_token(q)})
@@ -757,11 +779,7 @@ class App:
             def do_POST(self) -> None:  # noqa: N802
                 u = urllib.parse.urlsplit(self.path)
                 path, q = u.path, urllib.parse.parse_qs(u.query)
-                app.last_poll = time.time()
                 body = self._body()
-                if path == "/api/bye":
-                    app.bye = time.time()
-                    return self._json({"ok": True, "msg": ""})
                 if not path.startswith("/api/"):
                     return self._json({"error": "no such endpoint"}, 404)
                 if not self._ok_token(q):
@@ -817,9 +835,6 @@ class App:
     def serve(self) -> None:
         threading.Thread(target=self.httpd.serve_forever, name="app-http", daemon=True).start()
 
-    def window_closed(self) -> bool:
-        return bool(self.bye) and time.time() - self.bye > 4.0 and self.last_poll < self.bye
-
     def close(self, wait: float = STOP_WAIT_S) -> None:
         la = self.launcher
         if la.running():
@@ -836,21 +851,28 @@ class App:
             la.sim.stop()
         except Exception:  # noqa: BLE001
             pass
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        if self.httpd is not None:
+            self.httpd.shutdown()
+            self.httpd.server_close()
 
-    def watch(self, tick: float = 1.0) -> str:
-        last = time.time()
+    def watch(self, ui_proc: Any = None, tick: float = 1.0) -> str:
+        """等退出：只认「点了退出/重启」和「用户把工具自己的窗口关了」。
+        ui_proc 是开窗口的那个 Edge/Chrome 进程（工具专用 profile）：它结束就是窗口关了。
+        页面被浏览器挂起、窗口最小化、定时器降速都不算关——窗口还在。"""
+        seen = False          # 窗口露过面没有（刚启动那几秒还没画出来，不算关）
+        gone_at = 0.0
         try:
             while not self.quit.wait(tick):
-                now = time.time()
-                if now - last > 20:
-                    self.last_poll = now
-                last = now
-                if self.window_closed():
+                if ui_proc is not None and ui_proc.poll() is not None:
                     return "closed"
-                if now - self.last_poll > SILENT_S and not self.launcher.running():
-                    return "silent"
+                if ui_alive(UI_TITLE):
+                    seen = True
+                    gone_at = 0.0
+                elif seen:
+                    if not gone_at:
+                        gone_at = time.time()
+                    elif time.time() - gone_at >= 4.0:
+                        return "closed"
         except KeyboardInterrupt:
             return "interrupt"
         return "restart" if self.restart.is_set() else "quit"
@@ -863,6 +885,122 @@ def _say(text: str) -> None:
             return
         print(text, flush=True)
     except Exception:  # noqa: BLE001
+        pass
+
+
+def _ui_windows(title: str = UI_TITLE) -> list[Any]:
+    """桌面上可见的、标题是 title 的 Edge/Chrome 窗口句柄（窗口类 Chrome_WidgetWin*）。非 Windows 回空表。"""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        api = ctypes.windll.user32
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        found: list[Any] = []
+
+        def each(hwnd: Any, _l: Any) -> bool:
+            if api.IsWindowVisible(hwnd):
+                cls = ctypes.create_unicode_buffer(80)
+                api.GetClassNameW(hwnd, cls, 80)
+                if cls.value.startswith("Chrome_WidgetWin"):
+                    name = ctypes.create_unicode_buffer(300)
+                    api.GetWindowTextW(hwnd, name, 300)
+                    if name.value.strip() == title:
+                        found.append(hwnd)
+            return True
+
+        api.EnumWindows(proto(each), 0)
+        return found
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def ui_alive(title: str = UI_TITLE) -> bool:
+    """工具窗口还在不在（最小化也算在）。"""
+    return bool(_ui_windows(title))
+
+
+def focus_ui_window(title: str = UI_TITLE) -> bool:
+    """把已经开着的工具窗口叫到前面（最小化了先还原）。"""
+    wins = _ui_windows(title)
+    if not wins:
+        return False
+    try:
+        import ctypes
+        api = ctypes.windll.user32
+        hwnd = wins[0]
+        if api.IsIconic(hwnd):
+            api.ShowWindow(hwnd, 9)
+        api.SetForegroundWindow(hwnd)
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
+def _ui_lock_path(G: Any) -> Path:
+    """单实例登记文件（放在运行目录里）。"""
+    try:
+        return Path(G.paths.runtime_dir()) / "ui-app.json"
+    except Exception:  # noqa: BLE001
+        base = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "xinlongniang-pcr"
+        return base / "ui-app.json"
+
+
+def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+            k32.CloseHandle(h)
+            return bool(ok) and code.value == 259   # STILL_ACTIVE
+        except Exception:  # noqa: BLE001
+            return False
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def _running_ui(lock: Path) -> dict[str, Any] | None:
+    """已经有一个界面在跑就返回它登记的信息；登记过期（进程没了 / 端口不应答）返回 None。"""
+    try:
+        info = json.loads(lock.read_text(encoding="utf-8"))
+        pid, port, token = int(info.get("pid") or 0), int(info.get("port") or 0), str(info.get("token") or "")
+    except (OSError, ValueError, TypeError):
+        return None
+    if pid <= 0 or port <= 0 or pid == os.getpid() or not _pid_alive(pid):
+        return None
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1.5) as r:
+            if r.status != 200:
+                return None
+    except Exception:  # noqa: BLE001
+        return None
+    return {"pid": pid, "port": port, "token": token}
+
+
+def _drop_lock(lock: Path, pid: int | None = None) -> None:
+    try:
+        info = json.loads(lock.read_text(encoding="utf-8"))
+        if pid is None or int(info.get("pid") or 0) == pid:
+            lock.unlink(missing_ok=True)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def _note(lock: Path, text: str) -> None:
+    """界面进程的起止记一行（pythonw 没有控制台，以后查「怎么自己关了」有据可查）。"""
+    try:
+        with open(lock.parent / "ui-app.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + text + "\n")
+    except OSError:
         pass
 
 
@@ -927,10 +1065,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-window", action="store_true", help="只起接口，不开窗口（自测、验收用）")
     ap.add_argument("--window", nargs=2, type=int, default=list(WINDOW_SIZE))
     a = ap.parse_args(argv)
+    # 单实例：已经有界面在跑时只把那个窗口叫到前面，不再起第二个（两个实例会互相换掉模拟器）。
+    # 重启自己时带了 --token，不走这一步。
+    src = Path(a.root) / "src" if (Path(a.root) / "src").is_dir() else Path(a.root)
+    if not a.no_window and not a.token:
+        try:
+            lock = _ui_lock_path(boot(src))
+        except Exception:  # noqa: BLE001
+            lock = None
+        if lock is not None:
+            old = _running_ui(lock)
+            if old is not None:
+                if focus_ui_window(UI_TITLE):
+                    _say(f"  已经在运行（端口 {old['port']}），窗口叫到前面了")
+                else:
+                    _say(f"  已经在运行（端口 {old['port']}）")
+                return 0
     app = App(Path(a.root), a.port or free_port(), token=a.token or "")
     app.serve()
-    url = f"http://127.0.0.1:{app.httpd.server_address[1]}/?t={app.token}"
+    port = app.httpd.server_address[1]
+    url = f"http://127.0.0.1:{port}/?t={app.token}"
     _say(f"  界面地址：{url}")
+    lock = _ui_lock_path(app.G)
+    if not a.no_window:
+        try:
+            lock.write_text(json.dumps({"pid": os.getpid(), "port": port, "token": app.token}), encoding="utf-8")
+        except OSError:
+            pass
+        _note(lock, f"启动 pid={os.getpid()} port={port}")
     try:
         app.launcher.sim.start_async()
     except Exception as e:  # noqa: BLE001
@@ -944,13 +1106,17 @@ def main(argv: list[str] | None = None) -> int:
             pass
         app.close()
         return 0
-    hint = app.G.open_window(url, tuple(a.window))
+    win: list[Any] = []          # 开窗口的那个浏览器进程（关窗口 = 它结束）
+    hint = app.G.open_window(url, tuple(a.window), hold=win)
     if hint:
         _say(f"  {hint}")
-    why = app.watch()
+    why = app.watch(win[0] if win else None)
     _say(f"  退出（{why}）")
     app.close()
     close_ui_window(app.G)
+    if not a.no_window:
+        _note(lock, f"退出（{why}） pid={os.getpid()}")
+        _drop_lock(lock, os.getpid())
     if why == "restart":
         cmd = relaunch_command(app, a)
         try:

@@ -1,105 +1,104 @@
-<p align="center"><img src="assets/icon-512.png" width="160" alt="黎明界自动工具"></p>
+<div align="center">
+
+<img src="app/assets/icon_256.png" width="100" alt="黎明界自动工具图标">
 
 # 黎明界自动工具
 
-公主连结国服「黎明界迷宫」的本地自动化工具：读屏幕、发触摸、调用本地战斗模拟程序计算队伍与三选一，不碰游戏客户端、内存、封包或服务器接口。
+**出发前定好目标。进迷宫后，每一层都重新算。**
 
-当前版本 **1.10.6**，变化见 [CHANGELOG.md](CHANGELOG.md)。
+《公主连结！Re:Dive》国服 · 黎明界迷宫 · Windows 桌面版
 
-## 能做什么
+[![Release](https://img.shields.io/github/v/release/moriruruka/pcrdawnrealm-auto?style=flat-square&color=6255cb&label=Release)](https://github.com/moriruruka/pcrdawnrealm-auto/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-147cba?style=flat-square)](#第一次使用)
+[![离线回归](https://github.com/moriruruka/pcrdawnrealm-auto/actions/workflows/ci.yml/badge.svg)](https://github.com/moriruruka/pcrdawnrealm-auto/actions/workflows/ci.yml)
 
-- **自动走完五个区域**：按期望分挑路线，商店按「每币能换多少分」买，事件按事件表选，战斗只点「立即发动」和四倍速。
-- **编队与三选一交给判断模块**：调用本地模拟程序算出打哪支队、拿哪件遗物、选哪个印记、邀请哪名角色。
-- **刷分按理论均分挑公会**：各家公会的商店折扣与开局遗物折算成「理论单局均分」，直接挑最高的那家（咲恋救济院）；历史成绩只作参考展示。
-- **分数线**：走到最终首领前先算这局能得多少分，没到线就撤退重开（撤退不耗通行证、不算一局），到线才打、打掉自动结算。
-- **重开选项**：第一层必踩双印记、第二层必避店打极难、第三层首领限一队、第四层必走双极难；地图上确实排不出来就直接重开。
-- **提前撤退**：每进一层估一次「这局到线的把握」，低于门槛就撤退重开，省掉白跑的二十多分钟；可关、可只在日志里观察。
-- **模拟程序自愈**：判断明显变慢时自动换一个新的模拟程序进程，继续跑。
-- **战绩记录可带走**：公会成绩与运行历史能一键导出成 JSON、导入回来（按局去重，不会重复计入）或清空；改动前自动整份备份到 `logs/stat-backups`。
+**[下载 Windows 便携版](https://github.com/moriruruka/pcrdawnrealm-auto/releases/download/v2.0.0/pcrdawnrealm-auto-2.0.0-windows-x64-portable.zip)**　·　[第一次使用](#第一次使用)　·　[刷分设置](#刷分设置)　·　[更新记录](CHANGELOG.md)　·　[反馈问题](https://github.com/moriruruka/pcrdawnrealm-auto/issues)
 
-## 支持环境
+</div>
 
-Windows 10/11 64 位、Python 3.12。建议分辨率 1280×720、帧率上限 60；蓝叠 5 可用 `python tools/bluestacks_tune.py apply --width 1280 --height 720 --fps 60` 一键修改（改前自动备份）。
+我做这个工具，最想省下的是刷分时反复看地图、换队和算金币的时间。到了最后一家商店，手里的钱够买一件遗物，还是该刷新去凑下一档分数？这版会把当前货架、剩余金币和离目标还差多少分放在一起算。
 
-| 设备 / 模拟器 | 方式 | 验证状态 |
+**2.0 把运行、选项、练度、战斗数据、战绩和日志装进了同一个桌面窗口。** 战斗交给本地 PCRCalculator 试算，工具通过模拟器画面识别和触摸操作走完五个区域。
+
+<p align="center"><img src="docs/strategy.png" width="920" alt="桌面版选项页，展示冲榜目标、结算线和编队目标"></p>
+
+## 第一次使用
+
+> [!IMPORTANT]
+> 下载文件名带 **windows-x64-portable.zip** 的便携包。解压到独立、可写的文件夹，保留完整目录，双击 **黎明界自动工具.exe**。GitHub 自动生成的 Source code 供开发使用。
+
+1. **准备模拟器**　推荐 Windows 10/11 x64、蓝叠 5、横屏 1280 × 720，开启本机 ADB。让蓝叠和工具都以普通权限运行。保留 MuMu 适配，本版主要在蓝叠验证。
+2. **安装战斗模拟程序**　在「战斗数据」点「下载或更新」，查看许可并确认安装 [PCRCalculator](https://github.com/cc004/PCRCalculator/releases)。也可以用「打开导入目录」和「导入官方包」。等模拟程序与国服库就绪。
+3. **扫描练度**　游戏停在角色列表，打开「练度」选择「完整扫描」。已有档案时可以分项更新，中途停下可用「继续扫描」。刚抽到新角色通常只需更新「角色练度」。
+4. **设置游戏**　关闭「角色加入动画」，建议同时关闭「技能动画」和「连结爆发动画（UB）」。把游戏停在黎明界迷宫首页。
+5. **试跑一局**　在「选项」确认队列和是否结算，再到「运行」启动。首次建议先保留默认的手动结算，观察一局。随时按 **F12** 停止当前任务。
+
+<details>
+<summary>查看空白档案的运行界面</summary>
+
+![运行界面](docs/home.png)
+
+首次打开尚无练度和战绩。模拟程序就绪、练度扫描完成后再开始迷宫任务。
+
+</details>
+
+## 刷分设置
+
+**结算线决定这局是否值得打掉最终首领，冲榜目标影响路线和购物选择。** 比如结算线设 51,000，冲榜目标设 53,000。预计能拿 51,600 时，差的 1,400 分不会单独触发重开。其他主动勾选的重开条件仍会生效。
+
+| 我想做什么 | 建议设置 | 需要留意 |
 | --- | --- | --- |
-| 蓝叠 5 | 窗口截图 + evdev 触控 + ADB 兜底 | 作者长期使用 |
-| MuMu | 保留原有适配代码 | 作者无该环境，未复测 |
-| 其它 ADB 设备 | 通用 ADB 后端（能跑但明显更慢） | 未验证 |
+| 先跑通一局 | 保留「原有策略」，使用「常规搜索」 | 不勾「打掉最终首领并结算」，留给自己决定 |
+| 日常刷分 | 咲恋救济院、难度 5、「稳分」，结算线可从 51,000 试起 | 路线和购物兼顾达标与均分，门槛越高，可能重开的次数越多 |
+| 冲一次个人纪录 | 选「冲榜」，另外设置冲榜目标 | 二、三层会更积极走事件格，波动可能更大、耗时更久 |
+| 用完通行证就停 | 勾「打掉最终首领并结算」和「无通行证不打并停止」 | 两个选项各管一件事，启动前再看一次确认框 |
 
-## 需要什么
+稳分与冲榜主要围绕咲恋救济院难度 5 调整。地图、事件、角色练度和战斗随机性都会影响结果，示例分数不保证达成。暂不确定是否要提前撤退时，可以先用观察模式看日志。
 
-- Python 3.12 与依赖：`numpy`、`opencv-python`、`psutil`、`onnxruntime`、`rapidocr`
-- 战斗模拟程序 PCRCalculator（约一百余 MB，MZQ Noncommercial License 1.0，非商业）：首次运行会提示下载，也可把官方 win-x64 包放进「导入」文件夹本地导入。不修改、不随仓库分发，只通过本机 HTTP `18200` 端口调用。
+## 这一版快在哪里
 
-## 安装
+| 环节 | 改动 | 对照结果 |
+| --- | --- | --- |
+| 地图 | 减少重复拖动，确认画面移动后再读下一段 | 38 张历史地图离线回放，拖动从 192 次降到 119 次，重开判断与极难格数一致 |
+| 角色扫描 | 品级条重新定位，同品级复用装备记录 | 同一顺序的 22 位角色，点击从 66 次降到 45 次，相邻记录中位间隔从 4.15 秒降到 2.54 秒 |
+| 蓝叠截图 | 检查旧帧，必要时切换 Windows Graphics Capture 或 ADB，运行中再尝试恢复 | 「日志」可查看实际使用的截图方式及回退原因 |
 
-```bat
-git clone https://github.com/moriruruka/pcrdawnrealm-auto.git
-cd pcrdawnrealm-auto
-python -m venv .venv
+前两行测的是特定环节，整局用时还取决于地图、战斗和重开次数。快速扫描按角色等级估算技能，装备取同品级首位角色的记录，未满练账号请留意估算偏差。
+
+### 战斗怎么选队
+
+- **常规搜索**适合先建立自己的成绩基线。公用、混合、本账号评分影响候选顺序，最后由本机战斗模拟核验。
+- **快速搜索**会在部分普通战斗已有足够验证时提前结束。按需备队能减少简单战斗的后台计算。
+- **ONNX CPU / GPU** 为模型支持的极难战推荐候选，首领战沿用常规搜索。可在「战斗数据 → 检测 GPU 与模型」核对实际后端。DirectML 是否更快取决于设备，显存和内存开销也会变化。
+
+## 游戏更新之后
+
+| 情况 | 去哪里处理 |
+| --- | --- |
+| 新角色还没出现 | 「战斗数据 → 重启并检查国服库」，再看「查看对照」并扫描角色练度。账号和 NPC 都缺数据时，暂缓该角色，其他角色可继续参与选队 |
+| 新版界面识别变化 | 「检查更新 → 同步差异」更新六张公共表。界面布局变化有时还要更新工具本身 |
+| 公主骑士强化有进展 | 单扫「公主骑士强化」。大师技能页的强化数、任务进度与五属性详情会交叉核对 |
+| 想提前看后续首领 | 「同步日服 → 日服资料库」可查看难度、首领、HELL 与技能。日服资料单独保存，国服选队仍用国服库 |
+| 蓝叠画面停住 | 查看日志里的截图方式，确认 ADB 开启，尽量别最小化模拟器。任务期间可保持亮屏，结束后恢复原电源行为 |
+
+**从 1.x 升级**　先退出旧程序，保留旧目录，把 2.0 解压到新目录。最省心的是重新扫描。要沿用练度，请在两边都关闭时，将旧版 `data/` 中的 `account.json`、其他 `account_数字.json` 和 `accounts.json` 按需复制到新版 `src/data/`。不要整目录覆盖或同时启动两套任务。
+
+## 从源码运行
+
+Windows x64，Python 3.12。在仓库根目录的 PowerShell 中运行以下命令。
+
+```powershell
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -X utf8 app\desktop.py
 ```
 
-## 首次使用三件事
+[开发、打包与离线测试](docs/development.md) · [组件来源与许可](NOTICE.md)
 
-1. 安装战斗模拟程序（按首次运行提示下载，或本地导入官方包）。
-2. 游戏停在角色列表页，用「扫描角色和练度」把练度写入 `data/account.json`（约半小时，可中断续扫）。
-3. 游戏内把黎明界迷宫的「角色加入动画」设为不播放。
+## 隐私与使用范围
 
-## 运行
+程序在本机保存账号练度、界面设置、截图和运行记录。反馈问题时，请先移除账号信息、个人路径和模拟器标识。**不要直接上传 `state/`、`src/data/`、`src/logs/` 或完整排查包。**
 
-**双击 exe（推荐给不装 Python 的人）**：到 [Releases](https://github.com/moriruruka/pcrdawnrealm-auto/releases) 下载 `pcrdawnrealm-auto-1.10.6-windows-x64-portable.zip`（约 126 MB），解压后双击里面的 `黎明界.exe`。包内自带 Python 3.12 与全部依赖，不用另装环境。
+感谢 [bwxnQAQ / xinlongniang-pcr](https://github.com/bwxnQAQ/xinlongniang-pcr)、[cc004 / PCRCalculator](https://github.com/cc004/PCRCalculator)、[Flysky701 / LimingjieDesktop](https://github.com/Flysky701/LimingjieDesktop)、[LimingjieNN](https://github.com/Flysky701/LimingjieNN) 和 [SonderXiaoming / priconne-database](https://github.com/SonderXiaoming/priconne-database)。
 
-**从源码跑**：装好依赖后双击仓库根目录的 `启动界面.cmd`，或者手动执行下面这条（图形界面，推荐）：
-
-```bat
-python tools\gui.py
-```
-
-命令行（没有通行证也能打完五个区域，只是结算拿不到奖励）：
-
-```bat
-python tools\maze.py --queue "刷分:1" --settle 51000 --spend --abort_early on
-```
-
-## 常用参数
-
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--queue "公会:局数"` | `刷分:1` | 执行队列与局数，可写多组（`咲恋救济院:3,刷分:2`）；`刷分` = 按理论均分自动挑公会 |
-| `--spend` / `--no_ticket_stop` | — | 打掉最终首领并结算 / 没有通行证就不打 |
-| `--settle N` | `48000` | 分数线，没到就撤退重开；0 = 不看分数 |
-| `--abort_early` | `observe` | 提前撤退：`off` 不算、`observe` 只记日志、`on` 真撤 |
-| `--abort_rule` | `prob` | 提前撤退的判据：`prob` 达标概率低于门槛就撤、`ub` 乐观上界不到分数线才撤 |
-| `--resume` | — | 接手进行中的一局 |
-| `--objective` | `speed` | 策略目标：`speed`、`legacy`、`robust` |
-| `--perf` | `高` | 性能档位：`低`、`中`、`高` |
-| `--think 秒` / `--boss_think 秒` | `5` / `30` | 普通战 / 首领战的思考时长 |
-| 其它开关 | — | `--fast_clicks`、`--rush`、`--keep_team`、`--high_star`、`--marks1`、`--shop2`、`--boss3`、`--ex4`、`--recover` |
-
-## 日志与排查
-
-- 每局日志在 `logs/laps/<时间戳>_<序号>_<公会>/`（`log.txt`、`events.jsonl`、`battles.jsonl` 与逐步截图）；界面有「导出排查包」。
-- 模拟程序与缓存位于 `%LOCALAPPDATA%\xinlongniang-pcr`；仓库内 `data/account*.json`、`data/learned`、`logs` 不入库。
-- 模拟程序无响应时，确认 PCRCalculator 已装好、本机 `18200` 端口可用。
-- 识别或点击异常时，核对分辨率 1280×720、帧率上限 60，以及是否已关闭「角色加入动画」。
-
-## 自测建议
-
-1. **能不能截到图**：画面清晰不黑屏，分辨率 1280×720。
-2. **点击落点对不对**：触控落点和按钮实际位置一致。
-3. **模拟程序能不能算**：单次编队或三选一判断能在设定时限内出结果。
-4. **整局能不能走完**：从开局到撤退或结算完整跑通一遍。
-
-## 致谢
-
-- [bwxnQAQ/xinlongniang-pcr](https://github.com/bwxnQAQ/xinlongniang-pcr)：上游项目（起点）
-- [cc004/PCRCalculator](https://github.com/cc004/PCRCalculator)：战斗模拟
-- [Flysky701/LimingjieDesktop](https://github.com/Flysky701/LimingjieDesktop)：分层思路参考
-
-## 许可
-
-新增与修改部分采用 MIT 许可，第三方许可见 [NOTICE.md](NOTICE.md)。
-
-自动化操作可能违反游戏用户协议，风险自负。
+这是非官方个人项目。本仓库作者新增和修改部分按 [MIT](LICENSE) 发布，上游代码、游戏素材、模型与第三方组件的权利和适用条款分别见 [NOTICE](NOTICE.md)。请遵守各组件的使用条件和游戏规则，自动操作存在账号风险。

@@ -1,5 +1,9 @@
 * text=auto eol=lf
 *.png binary
 *.npz binary
-*.exe binary
+*.npy binary
+*.ico binary
+*.onnx binary
 *.jpg binary
+*.exe binary
+vendor/LimingjieNN/** -text -whitespace

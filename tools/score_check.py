@@ -11,7 +11,6 @@ r"""按游戏的计分规则把一局的分重算一遍，和游戏结算时报�
 """
 from __future__ import annotations
 
-import os
 import json
 import sys
 from pathlib import Path
@@ -46,7 +45,7 @@ def measure(ev: list[dict]) -> dict:
     extreme = int(fin.get("extreme") or 0) if fin else sum(1 for e in wins if e.get("battle") == "extreme")
     boss = sum(1 for e in wins if e.get("battle") == "boss")
     # 走到最终首领跟前、没勾「使用门票」就停下：final_score 是「打掉它以后会得多少」的预估，
-    # 少算走上首领格那一步和那个首领（2026-12-07 20:38 那局就是这种），补上才对得上。
+    # 少算走上首领格那一步和那个首领，补上才对得上。
     ends = [e for e in ev if e.get("kind") == "lap_end"]
     cleared = any(e.get("cleared") for e in ends)
     at_final = bool(ends) and not cleared and any(e.get("at_final") for e in ends)
@@ -78,7 +77,7 @@ def main(argv: list[str]) -> int:
     root = Path(__file__).resolve().parent.parent
     laps = [Path(a) for a in argv[1:]] or sorted((root / "data" / "laps_archive").glob("*/"))
     if not laps:
-        laps = sorted(p.parent for p in (root / "logs" / "laps").glob("*/events.jsonl"))
+        laps = sorted(p.parent for p in (Path(__file__).resolve().parents[1] / "src" / "logs" / "laps").glob("*/events.jsonl"))
     ok = True
     for lap in laps:
         if not (lap / "events.jsonl").is_file():

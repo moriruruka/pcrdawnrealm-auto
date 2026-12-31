@@ -4,7 +4,7 @@
   scan    每一局有多少区域地图、商店、判断、战斗、最后多少分。
   route   每一张区域地图，用「旧价值表」和「商店接 DP」两套格子价值各挑一次路线，看差在哪、差多少分；
           顺带自检：旧价值表挑出来的路线必须和当时记录里的那条一模一样，否则这个回放台不可信。
-  calib   商店模型的常数（一个区域挣多少金币、路上有店的把握）和实测对不对：整局金币收入 = 花掉的 + 剩的。
+  calib   商店模型的常数（一个区域挣多少金币、路上有店的把握）和实测对不对：地图净收入 = 花掉的 + 剩的 - 开局本金。
 
 用法（在项目根）：
   python tools\replay.py scan
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 import os
-SRC = Path(os.environ.get("PCR_SRC") or os.environ.get("PCR_ROOT") or ROOT)  # 引擎所在目录（默认就是本仓库）
+SRC = Path(os.environ.get("PCR_SRC") or (ROOT / "src"))  # 被改造的那个开源项目
 DEFAULT_LAPS = SRC / "logs" / "laps"
 
 
@@ -147,7 +147,8 @@ KIND_CN = R.KIND_NAMES
 
 
 def cmd_route(base: Path, only: str | None) -> None:
-    tot_old = tot_new = tot_raised = 0.0
+    tot_old = tot_new = 0.0
+    changed = 0
     same = differ = 0
     print("每张地图：旧表 vs 商店接 DP（Δ>0 = 新表认为这条路更值分）")
     for lap in laps(base):
@@ -176,8 +177,7 @@ def cmd_route(base: Path, only: str | None) -> None:
                 differ += 1
             tot_old += a.value
             tot_new += b.value
-            if b.value > a.value:
-                tot_raised += b.value - a.value
+            changed += int(a.path != b.path)
             mark = "同" if a.path == b.path else "换"
             print(f"\n[{lap.name[:18]}] 区域 {area}  金币 {coins}  起点 {starts}  {mark}"
                   f"  旧 {a.value:.0f} → 新 {b.value:.0f}（Δ{b.value - a.value:+.0f}）"
@@ -186,40 +186,53 @@ def cmd_route(base: Path, only: str | None) -> None:
             if a.path != b.path:
                 print(f"   新路 {b.text()}")
                 diff = [f"第{c}列 {KIND_CN.get(ka, '？')}→{KIND_CN.get(kb, '？')}"
-                        for (c, _), ka, kb in zip(zip(a.path, a.kinds), a.kinds, b.kinds) if ka != kb]
+                        for (c, _), ka, kb in zip(a.path, a.kinds, b.kinds) if ka != kb]
                 if diff:
                     print("   变动 " + "、".join(diff))
                 else:
                     print("   变动 " + "、".join(f"第{c}列 上/下行不同" for (c, _la), (_c2, _lb) in zip(a.path, b.path) if _la != _lb))
-    print(f"\n合计：旧 {tot_old:.0f} 分 / 新 {tot_new:.0f} 分（新表多 {tot_raised:+.0f} 分）；"
+    print(f"\n合计：旧 {tot_old:.0f} 分 / 新 {tot_new:.0f} 分（改选 {changed} 张，估值口径不同，差值不代表实际增分）；"
           f"自检 {same} 张一致、{differ} 张不一致")
     if differ:
         print("！自检有出入：这个回放台还不够可信，先别拿它验收新策略。")
 
 
 # ---------------------------------------------------------------- calib
+def coin_flow(lap: Lap) -> tuple[int, int, int, int] | None:
+    """只校准有起点和终点的完整局。shop_buy.n 是本店累计序号，每条日志只买了一件。"""
+    try:
+        fs = lap.kind("final_score")[0]
+        first = lap.kind("hud")[0]
+        if (fs.get("score") is None or first.get("moves") != 0 or lap.kind("shop_buy_lost")
+                or {e["area"] for e in lap.kind("survey_done")} != set(range(1, 6))):
+            return None
+        bills = [int(e["item"][4]) for e in lap.kind("shop_buy")]
+        updates = [int(e["cost"]) for e in lap.kind("shop_refresh")]
+        initial, left = int(first["coins"]), int(fs["coins"])
+        if min([initial, left, *bills, *updates]) < 0:
+            return None
+        return initial, sum(bills), sum(updates), left
+    except (KeyError, IndexError, ValueError, TypeError, OverflowError):
+        return None
+
+
 def cmd_calib(base: Path, only: str | None) -> None:
-    print("商店模型的常数 vs 实测（整局金币收入 = 买东西 + 更新 + 手里剩的）")
+    print("按完整局校准金币净收入，扣除开局本金，不以未结束的局面代替整局")
+    amounts, skipped = [], 0
     for lap in laps(base):
         if only and only not in lap.name:
             continue
-        spent = 0
-        for e in lap.kind("shop_buy"):
-            item = e.get("item") or []
-            price = item[4] if len(item) > 4 else 0
-            try:
-                spent += int(price or 0) * int(e.get("n") or 1)
-            except (TypeError, ValueError):
-                pass
-        refresh = sum(int(e.get("cost") or 0) for e in lap.kind("shop_refresh"))
-        fs = next((e for e in lap.events if e.get("kind") == "final_score"), None) or {}
-        left = int(fs.get("coins") or 0)
-        areas = len({int(e.get("area") or 0) for e in lap.kind("survey_done")}) or 5
-        income = spent + refresh + left
-        battles = len(lap.kind("battle_end"))
-        print(f"  {lap.name:34s} 收入 {income:6,d}（买 {spent:,} + 更新 {refresh:,} + 剩 {left:,}）"
-              f"  / {areas} 个区域 = {income / max(1, areas):6.0f}/区"
-              f"  / {battles} 场战斗 = {income / max(1, battles):5.0f}/场")
+        flow = coin_flow(lap)
+        if flow is None:
+            skipped += 1
+            continue
+        initial, spent, refresh, left = flow
+        income = spent + refresh + left - initial
+        amounts.append(income)
+        print(f"  {lap.name:34s} 净收入 {income:6,d}（买 {spent:,} + 刷新 {refresh:,} + 剩 {left:,} − 本金 {initial:,}）"
+              f"  / 5 个区域 = {income / 5:6.0f}/区")
+    print(f"  有效 {len(amounts)} 局，跳过 {skipped} 局" +
+          (f"，每区平均 {sum(amounts) / len(amounts) / 5:,.0f} 金币" if amounts else ""))
     print(f"  当前模型：INCOME_PER_AREA={SP.INCOME_PER_AREA}（5 区 {SP.INCOME_PER_AREA * 5:,}）、SHOP_P={SP.SHOP_P}")
 
 

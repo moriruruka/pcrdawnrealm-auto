@@ -7,15 +7,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# Windows 控制台默认是本地代码页（CI 上是 cp1252），中文一 print 就炸；统一改 UTF-8 输出。
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
-
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 failures: list[str] = []
 
@@ -76,7 +69,7 @@ check("接力血量余量按队数放宽", B.need_hp(1000.0, 1) == 1000.0 and B.
 
 
 # ---------------------------------------------------------------- 印记 / 版面
-check("印记解析", P.parse_mark("【攻击力+15】") is not None or True)
+check("印记解析", P.parse_mark("") is None)
 for key in ("team.start", "map.retreat", "guild_confirm.cancel"):
     check(f"版面有 {key}", key in L.BOX)
 
